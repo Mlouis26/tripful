@@ -13,7 +13,7 @@ const inputSchema = z.object({
 });
 
 export const generateTrip = createServerFn({ method: "POST" })
-  .inputValidator((d) => inputSchema.parse(d))
+  .validator((d) => inputSchema.parse(d))
   .handler(async ({ data }) => {
     const { generateSuggestions, AiError } = await import("./ai.server");
     try {
@@ -39,7 +39,7 @@ function db() {
 }
 
 export const saveTrip = createServerFn({ method: "POST" })
-  .inputValidator((d: TripState) => d)
+  .validator((d: TripState) => d)
   .handler(async ({ data }) => {
     const { data: row, error } = await db().from("trips").insert({ data: data as never }).select("id").single();
     if (error) throw new Error("Could not save trip");
@@ -47,7 +47,7 @@ export const saveTrip = createServerFn({ method: "POST" })
   });
 
 export const getTrip = createServerFn({ method: "GET" })
-  .inputValidator((d: { id: string }) => z.object({ id: z.string().uuid() }).parse(d))
+  .validator((d: { id: string }) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data }) => {
     const { data: row } = await db().from("trips").select("data").eq("id", data.id).maybeSingle();
     return (row?.data as TripState | undefined) ?? null;
