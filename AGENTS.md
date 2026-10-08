@@ -8,3 +8,7 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+- Trip suggestions come from a server function (src/lib/trip.functions.ts → ai.server.ts) using Lovable AI structured output; keeps the AI key server-side.
+- Shared trips are stored as one JSON snapshot per row in `trips` (public read/insert by UUID); share links need no accounts.
+- Cost math lives in src/lib/trip.ts `calcTotals` with tests in trip.test.ts; UI never duplicates the formula.
