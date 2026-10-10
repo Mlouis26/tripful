@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { Loader2, Sparkles } from "lucide-react";
+import { Loader2, Plane, Plus, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -37,6 +37,14 @@ function Index() {
     const b = new Date(a.getTime() + 3 * 86400000);
     return { destination: "Austin, TX", checkIn: iso(a), checkOut: iso(b), people: "8", vibe: "", budget: "" };
   });
+  const [origins, setOrigins] = useState([{ city: "", travelers: "" }]);
+  // null = follow trip check-in / check-out
+  const [departDate, setDepartDate] = useState<string | null>(null);
+  const [returnDate, setReturnDate] = useState<string | null>(null);
+  const depart = departDate ?? form.checkIn;
+  const ret = returnDate ?? form.checkOut;
+  const setOrigin = (i: number, k: "city" | "travelers", v: string) =>
+    setOrigins((os) => os.map((o, j) => (j === i ? { ...o, [k]: v } : o)));
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -44,6 +52,10 @@ function Index() {
     e.preventDefault();
     setError(null);
     if (form.checkOut <= form.checkIn) return setError("Check-out must be after check-in.");
+    if (ret < depart) return setError("Return flight must be after the departure flight.");
+    const cleanOrigins = origins
+      .filter((o) => o.city.trim())
+      .map((o) => ({ city: o.city.trim(), travelers: Math.max(1, Math.floor(Number(o.travelers) || 1)) }));
     const input: TripInput = {
       destination: form.destination.trim() || "Austin, TX",
       checkIn: form.checkIn,
@@ -51,6 +63,7 @@ function Index() {
       people: Math.max(1, Math.floor(Number(form.people) || 1)),
       vibe: form.vibe.trim(),
       budget: form.budget ? Number(form.budget) : null,
+      ...(cleanOrigins.length ? { origins: cleanOrigins, departDate: depart, returnDate: ret } : {}),
     };
     setLoading(true);
     try {
@@ -91,6 +104,25 @@ function Index() {
             <Field label="Budget / person (optional)">
               <Input type="number" min={0} placeholder="$" value={form.budget} onChange={set("budget")} />
             </Field>
+          </div>
+          <div className="space-y-2 rounded-2xl bg-muted/50 p-3">
+            <span className="flex items-center gap-1.5 text-sm font-semibold"><Plane className="size-4" />Flying from</span>
+            {origins.map((o, i) => (
+              <div key={i} className="flex gap-2">
+                <Input aria-label="Departure city or airport" placeholder="City or airport (e.g. ATL)" maxLength={80} value={o.city} onChange={(e) => setOrigin(i, "city", e.target.value)} />
+                <Input aria-label="Travelers" type="number" min={1} max={60} placeholder="# ppl" className="w-24 shrink-0" value={o.travelers} onChange={(e) => setOrigin(i, "travelers", e.target.value)} />
+                {origins.length > 1 && (
+                  <Button type="button" variant="ghost" size="icon" aria-label="Remove city" onClick={() => setOrigins((os) => os.filter((_, j) => j !== i))}><X className="size-4" /></Button>
+                )}
+              </div>
+            ))}
+            <Button type="button" variant="ghost" size="sm" className="rounded-full" onClick={() => setOrigins((os) => [...os, { city: "", travelers: "" }])}>
+              <Plus className="size-4" />Add another city
+            </Button>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Departure flight"><Input type="date" value={depart} onChange={(e) => setDepartDate(e.target.value)} /></Field>
+              <Field label="Return flight"><Input type="date" value={ret} onChange={(e) => setReturnDate(e.target.value)} /></Field>
+            </div>
           </div>
           <Field label="The vibe">
             <Textarea rows={3} maxLength={500} placeholder="chill, BBQ, live music, some nightlife" value={form.vibe} onChange={set("vibe")} />

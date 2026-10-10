@@ -57,6 +57,8 @@ Dates: ${input.checkIn} to ${input.checkOut}
 Group size: ${input.people} people
 Vibe: ${input.vibe || "fun, social"}
 Budget per person: ${input.budget ? `$${input.budget} total` : "not specified"}
+Flying in from: ${input.origins?.length ? input.origins.map((o) => `${o.city} (${o.travelers})`).join(", ") : "not specified"}
+Flights: arrive ${input.departDate || input.checkIn}, leave ${input.returnDate || input.checkOut}
 
 Return exactly 4 stays of type "airbnb" (whole houses or large rentals sleeping at least ${input.people}; nightlyPrice is for the whole house) and exactly 4 of type "hotel" (nightlyPrice is the total for enough rooms for the whole group, assuming 2 per room). Use real, well-known neighborhoods. Hotels should be real hotels where possible.
 Then return 9 activities matched to the vibe across categories like Food, Nightlife, Outdoors, Sports, Chill, Experience. costPerPerson is a USD estimate (0 if free).
