@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { calcTotals, stayLink, usd, type Stay, type TripState } from "@/lib/trip";
+import { calcTotals, flightLink, stayLink, usd, type Stay, type TripState } from "@/lib/trip";
 import { saveTrip } from "@/lib/trip.functions";
 
 export function TripPlanner({ initial, onReset }: { initial: TripState; onReset?: () => void }) {
@@ -79,6 +79,26 @@ export function TripPlanner({ initial, onReset }: { initial: TripState; onReset?
           All prices are AI-generated <strong>estimates</strong> — check live rates before booking.
         </p>
       </header>
+
+      {!!input.origins?.length && (
+        <Section title="Flights" icon={<Plane className="size-5" />}>
+          {input.origins.map((o, i) => (
+            <div key={`${o.city}-${i}`} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-card">
+              <div>
+                <p className="font-semibold">{o.city} → {input.destination}</p>
+                <p className="text-sm text-muted-foreground">
+                  {o.travelers} traveler{o.travelers === 1 ? "" : "s"} · {input.departDate || input.checkIn} → {input.returnDate || input.checkOut}
+                </p>
+              </div>
+              <Button asChild variant="outline" className="rounded-full">
+                <a href={flightLink(o, input)} target="_blank" rel="noreferrer">
+                  Search flights<ExternalLink className="size-4" />
+                </a>
+              </Button>
+            </div>
+          ))}
+        </Section>
+      )}
 
       <Section title="Whole-house rentals" icon={<BedDouble className="size-5" />}>
         {airbnbs.map((s) => (
