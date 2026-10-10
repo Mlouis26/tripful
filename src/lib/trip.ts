@@ -94,5 +94,12 @@ export function stayLink(stay: Stay, input: TripInput): string {
   return `https://www.booking.com/searchresults.html?${p}`;
 }
 
+export function flightLink(origin: Origin, input: TripInput): string {
+  const depart = input.departDate || input.checkIn;
+  const ret = input.returnDate || input.checkOut;
+  const q = `Flights from ${origin.city} to ${input.destination} on ${depart} returning ${ret} for ${origin.travelers} passenger${origin.travelers === 1 ? "" : "s"}`;
+  return `https://www.google.com/travel/flights?q=${encodeURIComponent(q)}`;
+}
+
 export const usd = (n: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n || 0);
