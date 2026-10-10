@@ -5,7 +5,12 @@ export type TripInput = {
   people: number;
   vibe: string;
   budget?: number | null | undefined;
+  origins?: Origin[] | undefined;
+  departDate?: string | undefined; // flight out, defaults to checkIn
+  returnDate?: string | undefined; // flight back, defaults to checkOut
 };
+
+export type Origin = { city: string; travelers: number };
 
 export type Stay = {
   id: string;

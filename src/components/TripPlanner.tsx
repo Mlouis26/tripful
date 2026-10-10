@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { BedDouble, Building2, Check, ExternalLink, Share2, Users, Moon, Crown } from "lucide-react";
+import { BedDouble, Building2, Check, ExternalLink, Share2, Users, Moon, Crown, Plane } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -59,6 +59,13 @@ export function TripPlanner({ initial, onReset }: { initial: TripState; onReset?
             <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
               <span className="inline-flex items-center gap-1"><Moon className="size-4" />{t.nights} nights · {input.checkIn} → {input.checkOut}</span>
               <span className="inline-flex items-center gap-1"><Users className="size-4" />{input.people} people</span>
+              {!!input.origins?.length && (
+                <span className="inline-flex items-center gap-1">
+                  <Plane className="size-4" />
+                  {input.origins.map((o) => `${o.city}: ${o.travelers}`).join(" · ")}
+                  {" "}({input.departDate || input.checkIn} → {input.returnDate || input.checkOut})
+                </span>
+              )}
             </p>
           </div>
           <div className="flex gap-2">
