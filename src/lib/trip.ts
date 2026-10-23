@@ -14,7 +14,7 @@ export type TripInput = {
 export type TripType = "bachelor" | "group" | "couples";
 
 export const tripTypes = [
-  { id: "bachelor", label: "Bachelor / bachelorette" },
+  { id: "bachelor", label: "Bachelor / Bachelorette" },
   { id: "group", label: "Group trip" },
   { id: "couples", label: "Couples trip" },
 ] as const;
