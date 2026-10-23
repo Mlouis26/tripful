@@ -79,8 +79,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Bach Trip Planner" },
-      { name: "description", content: "Plan a bachelor trip: AI-picked stays, activities and a live cost splitter." },
+      { title: "Tripful" },
+      { name: "description", content: "Plan any group trip: AI-picked stays, activities and a live per-person cost splitter." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],

@@ -1,21 +1,22 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { Loader2, Plane, Plus, Sparkles, X } from "lucide-react";
+import { Crown, Heart, Loader2, Plane, Plus, Sparkles, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { TripPlanner } from "@/components/TripPlanner";
 import { generateTrip } from "@/lib/trip.functions";
-import { defaultExtras, type TripInput, type TripState } from "@/lib/trip";
+import { defaultExtras, tripTypes, type TripInput, type TripState, type TripType } from "@/lib/trip";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Bach Trip Planner — plan the bachelor trip in minutes" },
-      { name: "description", content: "Tell us the vibe. Get AI-picked stays, activities and a live per-person cost split for the bachelor trip." },
-      { property: "og:title", content: "Bach Trip Planner" },
-      { property: "og:description", content: "AI-picked stays, activities and a live per-person cost split for the bachelor trip." },
+      { title: "Tripful — plan the group trip in minutes" },
+      { name: "description", content: "Bachelor trip, couples escape or friends' getaway — AI-picked stays, activities and a live per-person cost split." },
+      { property: "og:title", content: "Tripful" },
+      { property: "og:description", content: "AI-picked stays, activities and a live per-person cost split for any group trip." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -32,10 +33,11 @@ function Index() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [trip, setTrip] = useState<TripState | null>(null);
-  const [form, setForm] = useState(() => {
+  type FormState = { destination: string; checkIn: string; checkOut: string; people: string; vibe: string; budget: string; tripType: TripType };
+  const [form, setForm] = useState<FormState>(() => {
     const a = new Date(Date.now() + 30 * 86400000);
     const b = new Date(a.getTime() + 3 * 86400000);
-    return { destination: "Austin, TX", checkIn: iso(a), checkOut: iso(b), people: "8", vibe: "", budget: "" };
+    return { destination: "Austin, TX", checkIn: iso(a), checkOut: iso(b), people: "8", vibe: "", budget: "", tripType: "group" };
   });
   const [origins, setOrigins] = useState([{ city: "", travelers: "" }]);
   // null = follow trip check-in / check-out
@@ -63,6 +65,7 @@ function Index() {
       people: Math.max(1, Math.floor(Number(form.people) || 1)),
       vibe: form.vibe.trim(),
       budget: form.budget ? Number(form.budget) : null,
+      tripType: form.tripType,
       ...(cleanOrigins.length ? { origins: cleanOrigins, departDate: depart, returnDate: ret } : {}),
     };
     setLoading(true);
@@ -87,11 +90,33 @@ function Index() {
           <Sparkles className="size-3.5 text-primary" />AI trip planner
         </p>
         <h1 className="mt-4 text-5xl font-extrabold leading-[0.95] sm:text-6xl">
-          Send him off <span className="text-sunset">right.</span>
+          Plan the trip. <span className="text-sunset">Split the cost.</span>
         </h1>
-        <p className="mt-3 text-lg text-muted-foreground">Tell us the vibe — get stays, activities and what everyone owes.</p>
+        <p className="mt-3 text-lg text-muted-foreground">Bachelor trip, couples escape or friends' getaway — get stays, activities and what everyone owes.</p>
 
         <form onSubmit={submit} className="mt-8 space-y-4 rounded-3xl bg-card p-5 shadow-card sm:p-6">
+          <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Trip type">
+            {tripTypes.map((t) => {
+              const Icon = { bachelor: Crown, group: Users, couples: Heart }[t.id];
+              const on = form.tripType === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => setForm((f) => ({ ...f, tripType: t.id }))}
+                  className={cn(
+                    "flex flex-col items-center gap-1 rounded-2xl border-2 p-3 text-sm font-semibold transition",
+                    on ? "border-primary bg-secondary/60" : "border-border bg-muted/40 hover:border-ring",
+                  )}
+                >
+                  <Icon className={cn("size-5", on ? "text-primary" : "text-muted-foreground")} />
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
           <Field label="Destination">
             <Input value={form.destination} onChange={set("destination")} required maxLength={120} />
           </Field>

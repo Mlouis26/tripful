@@ -51,11 +51,19 @@ export async function generateSuggestions(input: TripInput): Promise<Suggestions
     fetch: createRunIdFetch(),
   });
 
-  const prompt = `Plan a bachelor party trip.
+  const occasion =
+    input.tripType === "bachelor"
+      ? "a bachelor party"
+      : input.tripType === "couples"
+        ? "a couples trip — the group is made up of couples"
+        : "a group trip with friends";
+  const coupleNote = input.tripType === "couples" ? " One bed per couple for stays, and keep activities couple-friendly." : "";
+
+  const prompt = `Plan ${occasion}.
 Destination: ${input.destination}
 Dates: ${input.checkIn} to ${input.checkOut}
 Group size: ${input.people} people
-Vibe: ${input.vibe || "fun, social"}
+Vibe: ${input.vibe || "fun, social"}${coupleNote}
 Budget per person: ${input.budget ? `$${input.budget} total` : "not specified"}
 Flying in from: ${input.origins?.length ? input.origins.map((o) => `${o.city} (${o.travelers})`).join(", ") : "not specified"}
 Flights: arrive ${input.departDate || input.checkIn}, leave ${input.returnDate || input.checkOut}

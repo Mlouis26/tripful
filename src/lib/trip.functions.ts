@@ -10,6 +10,7 @@ const inputSchema = z.object({
   people: z.number().int().min(1).max(60),
   vibe: z.string().max(500),
   budget: z.number().min(0).max(100000).nullable().optional(),
+  tripType: z.enum(["bachelor", "group", "couples"]).optional(),
   origins: z.array(z.object({ city: z.string().trim().min(1).max(80), travelers: z.number().int().min(1).max(60) })).max(20).optional(),
   departDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   returnDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calcTotals, nightsBetween, type TripState } from "./trip";
+import { calcTotals, nightsBetween, tripTypeLabel, type TripState } from "./trip";
 
 const base: TripState = {
   input: { destination: "Austin, TX", checkIn: "2026-11-06", checkOut: "2026-11-09", people: 5, vibe: "" },
@@ -28,6 +28,14 @@ describe("cost calculator", () => {
   });
   it("groom's share is split among the other guests", () => {
     expect(calcTotals({ ...base, groomFree: true }).perPerson).toBe(2200 / 4);
+  });
+  it("trips saved before trip types existed read as group trips", () => {
+    expect(tripTypeLabel(undefined)).toBe("group trip");
+    expect(tripTypeLabel("group")).toBe("group trip");
+    expect(tripTypeLabel("bachelor")).toBe("bachelor trip");
+  });
+  it("trip type does not change the cost math", () => {
+    expect(calcTotals({ ...base, input: { ...base.input, tripType: "couples" }, groomFree: true }).total).toBe(2200);
   });
   it("adds food and drinks per person per night plus transport per person", () => {
     const t = calcTotals({ ...base, extras: { foodPerPersonPerDay: 10, drinksPerPersonPerDay: 20, transportPerPerson: 30 } });
