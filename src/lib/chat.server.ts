@@ -52,7 +52,7 @@ export async function handleChat({ request }: { request: Request }): Promise<Res
 
   let modelMessages;
   try {
-    modelMessages = await convertToModelMessages(parsed.data.messages as UIMessage[]);
+    modelMessages = await convertToModelMessages(parsed.data.messages as unknown as UIMessage[]);
   } catch {
     return Response.json({ error: "That conversation couldn't be read. Start a new chat and try again." }, { status: 400 });
   }
@@ -83,7 +83,7 @@ export async function handleChat({ request }: { request: Request }): Promise<Res
   });
 
   const response = await result.toUIMessageStreamResponse({
-    originalMessages: parsed.data.messages as UIMessage[],
+    originalMessages: parsed.data.messages as unknown as UIMessage[],
     sendReasoning: true,
   });
   return withLovableAiGatewayRunIdHeader(response, gateway);

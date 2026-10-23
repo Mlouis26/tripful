@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils";
 
 const SUGGESTIONS = ["How does the per-person split work?", "What's in my total?", "How do I share this trip?"];
 
-export function AssistantChat({ threadId, tripSummary }: { threadId: string; tripSummary?: string }) {
+export function AssistantChat({ threadId, tripSummary }: { threadId: string; tripSummary?: string | undefined }) {
   const transport = useMemo(
     () =>
       new DefaultChatTransport<UIMessage>({
@@ -117,10 +117,7 @@ export function AssistantChat({ threadId, tripSummary }: { threadId: string; tri
 
       <PromptInput
         className={cn("mb-4 rounded-3xl border border-border bg-card p-2 shadow-card")}
-        onSubmit={(e) => {
-          e.preventDefault();
-          send(text);
-        }}
+        onSubmit={(message) => send(message.text)}
       >
         <PromptInputTextarea
           ref={textarea}
@@ -146,7 +143,7 @@ export function AssistantBar({ threadId, onNew }: { threadId?: string; onNew?: (
           variant="ghost"
           size="sm"
           className="rounded-full px-2"
-          onClick={() => navigate({ to: threadId ? "/assistant/$threadId" : "/assistant", params: threadId ? { threadId } : undefined })}
+          onClick={() => navigate(threadId ? { to: "/assistant/$threadId", params: { threadId } } : { to: "/assistant" })}
         >
           <ArrowLeft className="size-4" />Chats
         </Button>
