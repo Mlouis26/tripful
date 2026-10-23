@@ -53,7 +53,7 @@ export async function generateSuggestions(input: TripInput): Promise<Suggestions
 
   const occasion =
     input.tripType === "bachelor"
-      ? "a bachelor party"
+      ? "a bachelor or bachelorette party"
       : input.tripType === "couples"
         ? "a couples trip — the group is made up of couples"
         : "a group trip with friends";

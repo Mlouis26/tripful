@@ -156,7 +156,7 @@ export function TripPlanner({ initial, onReset }: { initial: TripState; onReset?
             <Crown className="size-5 text-primary" />
               <span>
                 <span className="block font-semibold">
-                  {input.tripType === "bachelor" ? "Groom goes free" : input.tripType === "couples" ? "One couple goes free" : "One person goes free"}
+                  {input.tripType === "bachelor" ? "Guest of honor goes free" : input.tripType === "couples" ? "One couple goes free" : "One person goes free"}
                 </span>
                 <span className="text-sm text-muted-foreground">Split their share among the other {Math.max(0, t.people - 1)} guests</span>
               </span>
