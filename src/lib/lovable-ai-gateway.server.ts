@@ -117,6 +117,7 @@ export async function withLovableAiGatewayRunIdHeader(
         while (true) {
           const chunk = await reader.read();
           if (chunk.done) break;
+          controller.enqueue(chunk.value);
         }
         controller.close();
       } catch (error) {
