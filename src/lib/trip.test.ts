@@ -32,7 +32,7 @@ describe("cost calculator", () => {
   it("trips saved before trip types existed read as group trips", () => {
     expect(tripTypeLabel(undefined)).toBe("group trip");
     expect(tripTypeLabel("group")).toBe("group trip");
-    expect(tripTypeLabel("bachelor")).toBe("bachelor trip");
+    expect(tripTypeLabel("bachelor")).toBe("bachelor/bachelorette trip");
   });
   it("trip type does not change the cost math", () => {
     expect(calcTotals({ ...base, input: { ...base.input, tripType: "couples" }, groomFree: true }).total).toBe(2200);

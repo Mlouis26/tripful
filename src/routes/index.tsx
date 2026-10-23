@@ -14,7 +14,7 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       { title: "Tripful — plan the group trip in minutes" },
-      { name: "description", content: "Bachelor trip, couples escape or friends' getaway — AI-picked stays, activities and a live per-person cost split." },
+      { name: "description", content: "Bachelor or bachelorette party, couples escape or friends' getaway — AI-picked stays, activities and a live per-person cost split." },
       { property: "og:title", content: "Tripful" },
       { property: "og:description", content: "AI-picked stays, activities and a live per-person cost split for any group trip." },
       { property: "og:type", content: "website" },
@@ -92,7 +92,7 @@ function Index() {
         <h1 className="mt-4 text-5xl font-extrabold leading-[0.95] sm:text-6xl">
           Plan the trip. <span className="text-sunset">Split the cost.</span>
         </h1>
-        <p className="mt-3 text-lg text-muted-foreground">Bachelor trip, couples escape or friends' getaway — get stays, activities and what everyone owes.</p>
+        <p className="mt-3 text-lg text-muted-foreground">Bachelor or bachelorette party, couples escape or friends' getaway — get stays, activities and what everyone owes.</p>
 
         <form onSubmit={submit} className="mt-8 space-y-4 rounded-3xl bg-card p-5 shadow-card sm:p-6">
           <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Trip type">

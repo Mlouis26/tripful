@@ -14,13 +14,13 @@ export type TripInput = {
 export type TripType = "bachelor" | "group" | "couples";
 
 export const tripTypes = [
-  { id: "bachelor", label: "Bachelor party" },
+  { id: "bachelor", label: "Bachelor / bachelorette" },
   { id: "group", label: "Group trip" },
   { id: "couples", label: "Couples trip" },
 ] as const;
 
 export function tripTypeLabel(t?: TripType | undefined): string {
-  if (t === "bachelor") return "bachelor trip";
+  if (t === "bachelor") return "bachelor/bachelorette trip";
   if (t === "couples") return "couples trip";
   return "group trip";
 }
