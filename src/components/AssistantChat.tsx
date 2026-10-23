@@ -64,7 +64,7 @@ export function AssistantChat({ threadId, tripSummary }: { threadId: string; tri
         <ConversationContent className="gap-6 py-6">
           {messages.length === 0 && (
             <ConversationEmptyState
-              icon={<img src={assistantMark} alt="" width={512} height={512} loading="lazy" className="mx-auto size-14" />}
+              icon={<img src={assistantMark} alt="" width={816} height={816} loading="lazy" className="mx-auto size-14" />}
               title="Ask Tripful"
               description="How the app works, what's in your total, or how to make the plan cheaper."
             >
@@ -150,7 +150,7 @@ export function AssistantBar({ threadId, onNew }: { threadId?: string; onNew?: (
         >
           <ArrowLeft className="size-4" />Chats
         </Button>
-        <img src={assistantMark} alt="" width={512} height={512} loading="lazy" className="size-6" />
+        <img src={assistantMark} alt="" width={816} height={816} loading="lazy" className="size-6" />
         <span className="font-display text-lg font-extrabold">Tripful assistant</span>
       </div>
       <Button

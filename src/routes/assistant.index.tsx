@@ -4,7 +4,7 @@ import assistantMark from "@/assets/assistant-mark.png";
 import { Button } from "@/components/ui/button";
 import { createThread, listThreads, type ThreadMeta } from "@/lib/assistant/threads";
 
-export const Route = createFileRoute("/assistant")({
+export const Route = createFileRoute("/assistant/")({
   head: () => ({
     meta: [
       { title: "Tripful assistant — ask about your trip" },
@@ -37,7 +37,7 @@ function AssistantIndex() {
   return (
     <main className="mx-auto min-h-dvh max-w-2xl px-4 py-10">
       <div className="flex items-center gap-3">
-        <img src={assistantMark} alt="" width={512} height={512} loading="lazy" className="size-9" />
+        <img src={assistantMark} alt="" width={816} height={816} loading="lazy" className="size-9" />
         <h1 className="font-display text-3xl font-extrabold">Tripful assistant</h1>
       </div>
       <p className="mt-2 text-muted-foreground">
