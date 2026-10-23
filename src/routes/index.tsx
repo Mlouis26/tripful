@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
+import { Link } from "@tanstack/react-router";
 import { Crown, Heart, Loader2, Plane, Plus, Sparkles, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { TripPlanner } from "@/components/TripPlanner";
 import { generateTrip } from "@/lib/trip.functions";
 import { defaultExtras, tripTypes, type TripInput, type TripState, type TripType } from "@/lib/trip";
+import { clearTripSnapshot, loadTripSnapshot } from "@/lib/trip-store";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({
@@ -33,6 +35,11 @@ function Index() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [trip, setTrip] = useState<TripState | null>(null);
+  // A trip visited in this tab (e.g. after a detour to the assistant) picks up where it left off.
+  useEffect(() => {
+    const saved = loadTripSnapshot();
+    if (saved) setTrip(saved);
+  }, []);
   type FormState = { destination: string; checkIn: string; checkOut: string; people: string; vibe: string; budget: string; tripType: TripType };
   const [form, setForm] = useState<FormState>(() => {
     const a = new Date(Date.now() + 30 * 86400000);
@@ -81,7 +88,7 @@ function Index() {
     }
   }
 
-  if (trip) return <main className="min-h-screen"><TripPlanner initial={trip} onReset={() => setTrip(null)} /></main>;
+  if (trip) return <main className="min-h-screen"><TripPlanner initial={trip} onReset={() => { clearTripSnapshot(); setTrip(null); }} /></main>;
 
   return (
     <main className="min-h-screen">
@@ -157,6 +164,12 @@ function Index() {
             {loading ? <><Loader2 className="size-5 animate-spin" />Planning your trip…</> : <>Plan the trip <Sparkles className="size-5" /></>}
           </Button>
           {loading && <p className="text-center text-xs text-muted-foreground">This usually takes 20–40 seconds.</p>}
+          <p className="text-center text-sm text-muted-foreground">
+            Not sure where to start?{" "}
+            <Link to="/assistant" className="font-semibold text-primary underline-offset-4 hover:underline">
+              Ask the Tripful assistant
+            </Link>
+          </p>
         </form>
       </div>
     </main>
