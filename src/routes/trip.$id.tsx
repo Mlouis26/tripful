@@ -12,7 +12,7 @@ export const Route = createFileRoute("/trip/$id")({
   head: ({ loaderData }) => {
     const dest = loaderData?.trip.input.destination;
     const label = tripTypeLabel(loaderData?.trip.input.tripType);
-    const title = dest ? `${label[0].toUpperCase()}${label.slice(1)} to ${dest} — Tripful` : "Shared trip — Tripful";
+    const title = dest ? `${label.charAt(0).toUpperCase()}${label.slice(1)} to ${dest} — Tripful` : "Shared trip — Tripful";
     const description = dest
       ? `Stays, activities and the per-person cost for a ${label} to ${dest}.`
       : "A shared group trip plan.";
