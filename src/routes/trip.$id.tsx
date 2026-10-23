@@ -1,5 +1,6 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { getTrip } from "@/lib/trip.functions";
+import { tripTypeLabel } from "@/lib/trip";
 import { TripPlanner } from "@/components/TripPlanner";
 
 export const Route = createFileRoute("/trip/$id")({
@@ -10,10 +11,11 @@ export const Route = createFileRoute("/trip/$id")({
   },
   head: ({ loaderData }) => {
     const dest = loaderData?.trip.input.destination;
-    const title = dest ? `Bach trip to ${dest} — Bach Trip Planner` : "Shared trip — Bach Trip Planner";
+    const label = tripTypeLabel(loaderData?.trip.input.tripType);
+    const title = dest ? `${label[0].toUpperCase()}${label.slice(1)} to ${dest} — Tripful` : "Shared trip — Tripful";
     const description = dest
-      ? `Stays, activities and the per-person cost for a bachelor trip to ${dest}.`
-      : "A shared bachelor trip plan.";
+      ? `Stays, activities and the per-person cost for a ${label} to ${dest}.`
+      : "A shared group trip plan.";
     return {
       meta: [
         { title },

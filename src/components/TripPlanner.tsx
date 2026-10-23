@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { calcTotals, flightLink, stayLink, usd, type Stay, type TripState } from "@/lib/trip";
+import { calcTotals, flightLink, stayLink, usd, tripTypeLabel, type Stay, type TripState } from "@/lib/trip";
 import { saveTrip } from "@/lib/trip.functions";
 
 export function TripPlanner({ initial, onReset }: { initial: TripState; onReset?: () => void }) {
@@ -54,7 +54,7 @@ export function TripPlanner({ initial, onReset }: { initial: TripState; onReset?
       <header className="mx-auto max-w-5xl px-4 pt-8">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="text-sm font-semibold uppercase tracking-widest text-primary">Your bach trip</p>
+            <p className="text-sm font-semibold uppercase tracking-widest text-primary">Your {tripTypeLabel(input.tripType)}</p>
             <h1 className="mt-1 text-4xl font-extrabold sm:text-5xl">{input.destination}</h1>
             <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
               <span className="inline-flex items-center gap-1"><Moon className="size-4" />{t.nights} nights · {input.checkIn} → {input.checkOut}</span>
@@ -154,10 +154,12 @@ export function TripPlanner({ initial, onReset }: { initial: TripState; onReset?
         <label className="mt-3 flex items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-card">
           <span className="flex items-center gap-2">
             <Crown className="size-5 text-primary" />
-            <span>
-              <span className="block font-semibold">Groom goes free</span>
-              <span className="text-sm text-muted-foreground">Split his share among the other {Math.max(0, t.people - 1)} guests</span>
-            </span>
+              <span>
+                <span className="block font-semibold">
+                  {input.tripType === "bachelor" ? "Groom goes free" : input.tripType === "couples" ? "One couple goes free" : "One person goes free"}
+                </span>
+                <span className="text-sm text-muted-foreground">Split their share among the other {Math.max(0, t.people - 1)} guests</span>
+              </span>
           </span>
           <Switch checked={state.groomFree} onCheckedChange={(v) => setState((s) => ({ ...s, groomFree: v }))} />
         </label>

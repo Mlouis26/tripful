@@ -8,7 +8,22 @@ export type TripInput = {
   origins?: Origin[] | undefined;
   departDate?: string | undefined; // flight out, defaults to checkIn
   returnDate?: string | undefined; // flight back, defaults to checkOut
+  tripType?: TripType | undefined;
 };
+
+export type TripType = "bachelor" | "group" | "couples";
+
+export const tripTypes = [
+  { id: "bachelor", label: "Bachelor party" },
+  { id: "group", label: "Group trip" },
+  { id: "couples", label: "Couples trip" },
+] as const;
+
+export function tripTypeLabel(t?: TripType | undefined): string {
+  if (t === "bachelor") return "bachelor trip";
+  if (t === "couples") return "couples trip";
+  return "group trip";
+}
 
 export type Origin = { city: string; travelers: number };
 

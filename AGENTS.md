@@ -12,3 +12,4 @@
 - Trip suggestions come from a server function (src/lib/trip.functions.ts → ai.server.ts) using Lovable AI structured output; keeps the AI key server-side.
 - Shared trips are stored as one JSON snapshot per row in `trips` (public read/insert by UUID); share links need no accounts.
 - Cost math lives in src/lib/trip.ts `calcTotals` with tests in trip.test.ts; UI never duplicates the formula.
+- Trip type ("bachelor" | "group" | "couples") lives on `TripInput.tripType`. Old shared-trip snapshots predate it and must keep loading: `tripTypeLabel` falls back to "group trip". Keep the `groomFree` field name for snapshot compatibility; only its UI label varies by trip type.
