@@ -118,3 +118,32 @@ export function flightLink(origin: Origin, input: TripInput): string {
 
 export const usd = (n: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n || 0);
+
+/** Plain-text picture of the current trip, handed to the assistant so it can talk about real numbers. */
+export function describeTrip(state: TripState): string {
+  const t = calcTotals(state);
+  const stay = state.suggestions.stays.find((s) => s.id === state.selectedStayId);
+  const picked = state.suggestions.activities.filter((a) => state.selectedActivityIds.includes(a.id));
+  const others = state.suggestions.stays.filter((s) => s.id !== state.selectedStayId);
+  const unpicked = state.suggestions.activities.filter((a) => !state.selectedActivityIds.includes(a.id));
+  return [
+    `Trip type: ${tripTypeLabel(state.input.tripType)}`,
+    `Destination: ${state.input.destination}`,
+    `Dates: ${state.input.checkIn} to ${state.input.checkOut} (${t.nights} nights)`,
+    `People: ${t.people}`,
+    state.input.vibe ? `Vibe: ${state.input.vibe}` : "",
+    state.input.budget ? `Budget per person: ${usd(state.input.budget)}` : "",
+    state.input.origins?.length
+      ? `Flying from: ${state.input.origins.map((o) => `${o.city} (${o.travelers})`).join(", ")}; depart ${state.input.departDate || state.input.checkIn}, return ${state.input.returnDate || state.input.checkOut}`
+      : "",
+    `Selected stay: ${stay ? `${stay.name} (${stay.type}, ${stay.neighborhood}, ${usd(stay.nightlyPrice)}/night)` : "none yet"}`,
+    `Selected activities: ${picked.length ? picked.map((a) => `${a.name} (${a.category}, ${usd(a.costPerPerson)}/person)`).join(", ") : "none yet"}`,
+    `Extras: food ${usd(state.extras.foodPerPersonPerDay)}/person/day, drinks ${usd(state.extras.drinksPerPersonPerDay)}/person/day, transport ${usd(state.extras.transportPerPerson)}/person`,
+    `Free share toggle: ${state.groomFree ? "on" : "off"}`,
+    `Totals: stay ${usd(t.lodging)}, activities ${usd(t.activities)}, food ${usd(t.food)}, drinks ${usd(t.drinks)}, transport ${usd(t.transport)} — grand total ${usd(t.total)}, per person ${usd(t.perPerson)} across ${t.payers} payer${t.payers === 1 ? "" : "s"}`,
+    `Other stays on offer: ${others.map((s) => `${s.name} (${s.type}, ${s.neighborhood}, ${usd(s.nightlyPrice)}/night)`).join("; ") || "none"}`,
+    `Activities not picked yet: ${unpicked.map((a) => `${a.name} (${a.category}, ${usd(a.costPerPerson)}/person)`).join("; ") || "none"}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}

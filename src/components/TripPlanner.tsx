@@ -1,11 +1,14 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
+import { Link } from "@tanstack/react-router";
 import { BedDouble, Building2, Check, ExternalLink, Share2, Users, Moon, Crown, Plane } from "lucide-react";
 import { toast } from "sonner";
+import assistantMark from "@/assets/assistant-mark.png";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+import { saveTripSnapshot } from "@/lib/trip-store";
 import { calcTotals, flightLink, stayLink, usd, tripTypeLabel, type Stay, type TripState } from "@/lib/trip";
 import { saveTrip } from "@/lib/trip.functions";
 
@@ -15,6 +18,9 @@ export function TripPlanner({ initial, onReset }: { initial: TripState; onReset?
   const save = useServerFn(saveTrip);
   const t = useMemo(() => calcTotals(state), [state]);
   const { input, suggestions } = state;
+
+  // Keep the trip readable by the assistant (and by a reload) for this browser tab.
+  useEffect(() => saveTripSnapshot(state), [state]);
 
   const toggleActivity = (id: string) =>
     setState((s) => ({
@@ -70,6 +76,12 @@ export function TripPlanner({ initial, onReset }: { initial: TripState; onReset?
           </div>
           <div className="flex gap-2">
             {onReset && <Button variant="outline" className="rounded-full" onClick={onReset}>Edit trip</Button>}
+            <Button asChild variant="outline" className="rounded-full">
+              <Link to="/assistant">
+                <img src={assistantMark} alt="" width={816} height={816} loading="lazy" className="size-4" />
+                Ask Tripful
+              </Link>
+            </Button>
             <Button variant="ink" onClick={share} disabled={saving}>
               <Share2 className="size-4" />{saving ? "Saving…" : "Save / Share"}
             </Button>

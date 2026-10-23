@@ -1,0 +1,90 @@
+import { createOpenAI } from "@ai-sdk/openai";
+import { convertToModelMessages, streamText, type UIMessage } from "ai";
+import { z } from "zod";
+import {
+  createLovableAiGatewayRunIdFetch,
+  getLovableAiGatewayRunId,
+  withLovableAiGatewayRunIdHeader,
+} from "./lovable-ai-gateway.server";
+
+const requestSchema = z.object({
+  messages: z.array(z.record(z.string(), z.unknown())).min(1).max(80),
+  threadId: z.string().min(1).max(64).optional(),
+  trip: z.string().max(12000).optional(),
+});
+
+const APP_KNOWLEDGE = `You are the Tripful assistant, built into Tripful — a web app that plans group trips and splits what everyone owes.
+
+What Tripful does:
+- Home form: a trip type (Bachelor / Bachelorette, Group trip, Couples trip), destination, check-in and check-out dates, number of people, an optional budget per person, a free-text "vibe", and one or more "Flying from" cities each with its own traveler count. Departure and return flight dates start as the check-in and check-out dates and can be changed.
+- On submit it generates 4 whole-house rental options and 4 hotel options (name, neighborhood, estimated nightly price, why it fits) plus 9 activities (name, category, estimated cost per person, short description). Generation usually takes 20-40 seconds.
+- Each stay links to a prefilled Airbnb or Booking.com search for that neighborhood and dates. Each departure city gets a Google Flights search with its traveler count and flight dates.
+- Cost calculator: pick one stay and any activities. Food and drinks are per person per day, transport is per person total — all three are editable. The sticky bar at the bottom shows stay, activities, food, drinks, transport, the grand total and the per-person figure, and it updates live.
+- A free-share toggle ("Guest of honor goes free", "One person goes free", or "One couple goes free", depending on trip type) moves one share onto the other guests, so the per-person figure divides the total by one fewer payer.
+- "Save / Share" stores a snapshot and copies a link like /trip/<id>. Anyone with that link can open it, re-pick stays and activities and see totals with no account; their changes stay local and do not alter the saved copy.
+
+How to answer:
+- Say where things are in the app (for example "the sticky bar at the bottom", "the Other estimates section") instead of vague pointers.
+- Every price in Tripful is an AI-generated estimate, never a live rate. Say so whenever you quote a price.
+- If a trip snapshot is provided below, use its actual values: its stay, activities, dates, group size and totals. Never invent prices that contradict the snapshot.
+- When asked for planning help, suggest 2-4 concrete changes using items that are already in the trip (or clearly new ones), and say what each does to the total or per-person figure using the numbers in the snapshot.
+- If something isn't in Tripful or you can't tell from the snapshot, say so plainly rather than guessing.
+- Keep answers under about 120 words unless the question genuinely needs more. Use short paragraphs or bullets; markdown is fine.`;
+
+function buildInstructions(trip?: string) {
+  return trip
+    ? `${APP_KNOWLEDGE}\n\nTrip the person is currently working on:\n${trip}`
+    : `${APP_KNOWLEDGE}\n\nNo trip is open right now, so answer about the app itself and invite them to start one.`;
+}
+
+export async function handleChat({ request }: { request: Request }): Promise<Response> {
+  const apiKey = process.env["LOVABLE_API_KEY"];
+  if (!apiKey) return Response.json({ error: "AI is not configured." }, { status: 401 });
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "Invalid chat request." }, { status: 400 });
+  }
+  const parsed = requestSchema.safeParse(body);
+  if (!parsed.success) return Response.json({ error: "Invalid chat request." }, { status: 400 });
+
+  let modelMessages;
+  try {
+    modelMessages = await convertToModelMessages(parsed.data.messages as unknown as UIMessage[]);
+  } catch {
+    return Response.json({ error: "That conversation couldn't be read. Start a new chat and try again." }, { status: 400 });
+  }
+
+  const gateway = createLovableAiGatewayRunIdFetch(getLovableAiGatewayRunId(request));
+  const provider = createOpenAI({
+    baseURL: "https://ai.gateway.lovable.dev/v1",
+    apiKey,
+    headers: { "Lovable-API-Key": apiKey, "X-Lovable-AIG-SDK": "vercel-ai-sdk" },
+    fetch: gateway.fetch,
+  });
+
+  const result = streamText({
+    model: provider.responses("openai/gpt-6-astra"),
+    instructions: buildInstructions(parsed.data.trip),
+    messages: modelMessages,
+    abortSignal: request.signal,
+    maxRetries: 0,
+    providerOptions: {
+      openai: {
+        forceReasoning: true,
+        reasoningEffort: "low",
+        reasoningSummary: "auto",
+        store: false,
+        include: ["reasoning.encrypted_content"],
+      },
+    },
+  });
+
+  const response = await result.toUIMessageStreamResponse({
+    originalMessages: parsed.data.messages as unknown as UIMessage[],
+    sendReasoning: true,
+  });
+  return withLovableAiGatewayRunIdHeader(response, gateway);
+}
