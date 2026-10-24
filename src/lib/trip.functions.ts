@@ -14,7 +14,27 @@ const inputSchema = z.object({
   origins: z.array(z.object({ city: z.string().trim().min(1).max(80), travelers: z.number().int().min(1).max(60) })).max(20).optional(),
   departDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   returnDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  lodging: z.enum(["airbnb", "hotel", "both"]).optional(),
+  interests: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
 });
+
+export const moreActivities = createServerFn({ method: "POST" })
+  .validator((d) =>
+    z.object({
+      input: inputSchema,
+      like: z.object({ name: z.string().max(200), category: z.string().max(80), interest: z.string().max(80).optional() }).optional(),
+      exclude: z.array(z.string().max(200)).max(100),
+      count: z.number().int().min(1).max(12),
+    }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const { generateActivities, AiError } = await import("./ai.server");
+    try {
+      return { ok: true as const, activities: await generateActivities(data.input, data) };
+    } catch (e) {
+      return { ok: false as const, error: e instanceof AiError ? e.message : "Something went wrong." };
+    }
+  });
 
 export const generateTrip = createServerFn({ method: "POST" })
   .validator((d) => inputSchema.parse(d))

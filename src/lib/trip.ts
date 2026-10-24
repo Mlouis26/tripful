@@ -9,7 +9,54 @@ export type TripInput = {
   departDate?: string | undefined; // flight out, defaults to checkIn
   returnDate?: string | undefined; // flight back, defaults to checkOut
   tripType?: TripType | undefined;
+  lodging?: Lodging | undefined; // defaults to "both"
+  interests?: string[] | undefined;
 };
+
+export type Lodging = "airbnb" | "hotel" | "both";
+export const lodgingOptions = [
+  { id: "airbnb", label: "Airbnb / vacation rental" },
+  { id: "hotel", label: "Hotel" },
+  { id: "both", label: "Both" },
+] as const;
+
+export const interestOptions = [
+  "Food", "Nightlife", "Live music", "Outdoors", "Sports", "Spa & wellness",
+  "Shopping", "Arts & culture", "Adventure", "Family-friendly",
+];
+
+export type Slot = "morning" | "afternoon" | "evening";
+export const slots: { id: Slot; label: string }[] = [
+  { id: "morning", label: "Morning" },
+  { id: "afternoon", label: "Afternoon" },
+  { id: "evening", label: "Evening" },
+];
+/** Activity ids per `${dayIndex}:${slot}`, in order. */
+export type Itinerary = Record<string, string[]>;
+export const slotKey = (day: number, slot: Slot) => `${day}:${slot}`;
+export const OVERLOAD_HOURS = 4;
+
+/** One entry per calendar day from check-in to check-out, inclusive. */
+export function tripDays(input: Pick<TripInput, "checkIn" | "checkOut">): string[] {
+  const n = nightsBetween(input.checkIn, input.checkOut);
+  const start = Date.parse(input.checkIn + "T00:00:00Z");
+  if (Number.isNaN(start)) return [];
+  return Array.from({ length: n + 1 }, (_, i) => new Date(start + i * 86400000).toISOString().slice(0, 10));
+}
+
+export function slotHours(ids: string[], activities: Activity[]): number {
+  return ids.reduce((h, id) => h + (activities.find((a) => a.id === id)?.durationHours ?? 0), 0);
+}
+
+/** Activities counted in the budget: anything ticked (older trips) or placed on the itinerary. */
+export function plannedActivityIds(state: Pick<TripState, "selectedActivityIds" | "itinerary">): string[] {
+  return [...new Set([...state.selectedActivityIds, ...Object.values(state.itinerary ?? {}).flat()])];
+}
+
+export function wantsLodging(input: TripInput, type: "airbnb" | "hotel") {
+  const l = input.lodging ?? "both";
+  return l === "both" || l === type;
+}
 
 export type TripType = "bachelor" | "group" | "couples";
 
@@ -43,6 +90,8 @@ export type Activity = {
   category: string;
   costPerPerson: number;
   description: string;
+  durationHours?: number | undefined;
+  interest?: string | undefined;
 };
 
 export type Suggestions = { stays: Stay[]; activities: Activity[] };
@@ -60,6 +109,9 @@ export type TripState = {
   selectedActivityIds: string[];
   extras: Extras;
   groomFree: boolean;
+  itinerary?: Itinerary | undefined;
+  /** The chosen rental and chosen hotel, so totals can be compared; selectedStayId is the one counted. */
+  stayPicks?: { airbnb?: string | null; hotel?: string | null } | undefined;
 };
 
 export const defaultExtras: Extras = {
@@ -75,7 +127,7 @@ export function nightsBetween(checkIn: string, checkOut: string): number {
   return Math.max(0, Math.round((b - a) / 86400000));
 }
 
-export function calcTotals(state: Pick<TripState, "input" | "suggestions" | "selectedStayId" | "selectedActivityIds" | "extras" | "groomFree">) {
+export function calcTotals(state: Pick<TripState, "input" | "suggestions" | "selectedStayId" | "selectedActivityIds" | "extras" | "groomFree"> & { itinerary?: Itinerary | undefined }) {
   const { input, suggestions, extras } = state;
   const people = Math.max(1, Math.floor(input.people || 1));
   const nights = nightsBetween(input.checkIn, input.checkOut);
@@ -83,7 +135,7 @@ export function calcTotals(state: Pick<TripState, "input" | "suggestions" | "sel
   const stay = suggestions.stays.find((s) => s.id === state.selectedStayId);
   const lodging = stay ? stay.nightlyPrice * nights : 0;
   const activities = suggestions.activities
-    .filter((a) => state.selectedActivityIds.includes(a.id))
+    .filter((a) => plannedActivityIds(state).includes(a.id))
     .reduce((sum, a) => sum + a.costPerPerson, 0) * people;
   const food = extras.foodPerPersonPerDay * days * people;
   const drinks = extras.drinksPerPersonPerDay * days * people;
@@ -123,9 +175,10 @@ export const usd = (n: number) =>
 export function describeTrip(state: TripState): string {
   const t = calcTotals(state);
   const stay = state.suggestions.stays.find((s) => s.id === state.selectedStayId);
-  const picked = state.suggestions.activities.filter((a) => state.selectedActivityIds.includes(a.id));
+  const planned = plannedActivityIds(state);
+  const picked = state.suggestions.activities.filter((a) => planned.includes(a.id));
   const others = state.suggestions.stays.filter((s) => s.id !== state.selectedStayId);
-  const unpicked = state.suggestions.activities.filter((a) => !state.selectedActivityIds.includes(a.id));
+  const unpicked = state.suggestions.activities.filter((a) => !planned.includes(a.id));
   return [
     `Trip type: ${tripTypeLabel(state.input.tripType)}`,
     `Destination: ${state.input.destination}`,
