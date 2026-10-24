@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BedDouble, Check, Clock, Copy, Crown, EyeOff, Lock, Plane, Sparkles, Trash2, Trophy, Unlock, UserPlus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -10,10 +10,11 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TripPlanner, type VoteHooks } from "@/components/TripPlanner";
 import { cn } from "@/lib/utils";
-import { addPoll, castVote, getGroup, joinGroup, updatePoll } from "@/lib/group.functions";
+import { addPoll, castVote, getGroup, joinGroup, updateGroupTrip, updatePoll } from "@/lib/group.functions";
+import { PaymentsPanel } from "@/components/PaymentsPanel";
 import { loadCreds, saveCreds, type GroupCreds } from "@/lib/group-store";
 import { applyLocks, closesInLabel, isClosed, pendingVoters, rankPolls, reminderMessage, type Choice, type GroupView, type PollKind, type PollView } from "@/lib/group";
-import { tripTypeLabel } from "@/lib/trip";
+import { tripTypeLabel, type TripState } from "@/lib/trip";
 
 export const Route = createFileRoute("/group/$id")({
   head: () => ({
@@ -122,6 +123,16 @@ function GroupBoard({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; re
   const add = useServerFn(addPoll);
   const upd = useServerFn(updatePoll);
   const vote = useServerFn(castVote);
+  const saveTrip = useServerFn(updateGroupTrip);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Organizer edits to the plan are saved to the group (debounced) so everyone sees the same costs.
+  const onPlanChange = (t: TripState) => {
+    if (!isOrg) return;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      saveTrip({ data: { ...creds, trip: t as unknown as Record<string, unknown> } }).then(refresh, () => toast.error("Couldn't save your changes."));
+    }, 800);
+  };
   const url = typeof window !== "undefined" ? `${window.location.origin}/group/${g.id}` : "";
 
   const run = async (p: Promise<unknown>, ok?: string) => {
@@ -173,6 +184,7 @@ function GroupBoard({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; re
             <TabsTrigger value="top" className="rounded-full">Top picks</TabsTrigger>
             <TabsTrigger value="guests" className="rounded-full">Guests ({g.members.length})</TabsTrigger>
             <TabsTrigger value="plan" className="rounded-full">Trip plan</TabsTrigger>
+            <TabsTrigger value="pay" className="rounded-full">Payments</TabsTrigger>
           </TabsList>
         </div>
 
@@ -245,8 +257,14 @@ function GroupBoard({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; re
         </TabsContent>
 
         <TabsContent value="plan">
-          {isOrg && <p className="mx-auto max-w-5xl px-4 pt-4 text-sm text-muted-foreground">Tap “Add to vote” on any flight, stay or activity to put it to the group.</p>}
-          <TripPlanner key={lockSig} initial={planned} vote={hooks} />
+          <p className="mx-auto max-w-5xl px-4 pt-4 text-sm text-muted-foreground">
+            {isOrg ? "Your changes save for the whole group. Tap “Add to vote” on any flight, stay or activity to put it to the group." : "View only — the organizer edits the plan. Vote on options in the Vote tab."}
+          </p>
+          <TripPlanner key={lockSig} initial={planned} vote={hooks} readOnly={!isOrg} onChange={onPlanChange} />
+        </TabsContent>
+
+        <TabsContent value="pay" className="mx-auto max-w-5xl px-4 pb-16">
+          <PaymentsPanel g={g} creds={creds} trip={planned} refresh={refresh} copy={copy} />
         </TabsContent>
       </Tabs>
     </main>
