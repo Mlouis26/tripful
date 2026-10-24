@@ -14,6 +14,139 @@ export type Database = {
   }
   public: {
     Tables: {
+      group_members: {
+        Row: {
+          group_id: string
+          id: string
+          is_organizer: boolean
+          joined_at: string
+          name: string
+          token_hash: string
+        }
+        Insert: {
+          group_id: string
+          id?: string
+          is_organizer?: boolean
+          joined_at?: string
+          name: string
+          token_hash: string
+        }
+        Update: {
+          group_id?: string
+          id?: string
+          is_organizer?: boolean
+          joined_at?: string
+          name?: string
+          token_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "group_members_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "trip_groups"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      poll_items: {
+        Row: {
+          anonymous: boolean
+          created_at: string
+          deadline: string | null
+          group_id: string
+          id: string
+          kind: string
+          label: string
+          locked: boolean
+          ref_id: string
+        }
+        Insert: {
+          anonymous?: boolean
+          created_at?: string
+          deadline?: string | null
+          group_id: string
+          id?: string
+          kind: string
+          label: string
+          locked?: boolean
+          ref_id: string
+        }
+        Update: {
+          anonymous?: boolean
+          created_at?: string
+          deadline?: string | null
+          group_id?: string
+          id?: string
+          kind?: string
+          label?: string
+          locked?: boolean
+          ref_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "poll_items_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "trip_groups"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      poll_votes: {
+        Row: {
+          choice: string
+          member_id: string
+          poll_item_id: string
+          updated_at: string
+        }
+        Insert: {
+          choice: string
+          member_id: string
+          poll_item_id: string
+          updated_at?: string
+        }
+        Update: {
+          choice?: string
+          member_id?: string
+          poll_item_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "poll_votes_member_id_fkey"
+            columns: ["member_id"]
+            isOneToOne: false
+            referencedRelation: "group_members"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "poll_votes_poll_item_id_fkey"
+            columns: ["poll_item_id"]
+            isOneToOne: false
+            referencedRelation: "poll_items"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      trip_groups: {
+        Row: {
+          created_at: string
+          id: string
+          trip: Json
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          trip: Json
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          trip?: Json
+        }
+        Relationships: []
+      }
       trips: {
         Row: {
           created_at: string

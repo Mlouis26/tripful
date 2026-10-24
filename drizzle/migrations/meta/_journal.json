@@ -8,6 +8,13 @@
       "when": 1791498236364,
       "tag": "0000_migration",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1792870871142,
+      "tag": "0001_group_polls",
+      "breakpoints": true
     }
   ]
 }
