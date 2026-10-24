@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import { applyLocks, closesInLabel, pendingVoters, rankPolls, type MemberView, type PollView } from "./group";
+import { calcTotals, defaultExtras, plannedActivityIds, type TripState } from "./trip";
+
+const trip: TripState = {
+  input: { destination: "Austin, TX", checkIn: "2026-11-01", checkOut: "2026-11-03", people: 4, vibe: "" },
+  suggestions: {
+    stays: [{ id: "h1", type: "hotel", name: "H", neighborhood: "N", nightlyPrice: 200, whyItFits: "", sleeps: 4 }],
+    activities: [{ id: "a1", name: "BBQ", category: "Food", costPerPerson: 50, description: "", durationHours: 2 }],
+  },
+  selectedStayId: null, selectedActivityIds: [], extras: defaultExtras, groomFree: false,
+};
+const poll = (id: string, yes: number, maybe: number, extra: Partial<PollView> = {}): PollView => ({
+  id, kind: "activity", refId: id, label: id, deadline: null, anonymous: false, locked: false,
+  counts: { yes, maybe, no: 0 }, voters: [], myChoice: null, ...extra,
+});
+
+describe("group voting", () => {
+  it("ranks Yes as 2 points and Maybe as 1", () => {
+    expect(rankPolls([poll("a", 1, 0), poll("b", 0, 3), poll("c", 2, 0)]).map((p) => p.id)).toEqual(["b", "c", "a"]);
+  });
+  it("breaks ties with more Yes votes", () => {
+    expect(rankPolls([poll("a", 0, 2), poll("b", 1, 0)]).map((p) => p.id)).toEqual(["b", "a"]);
+  });
+  it("labels the deadline in days", () => {
+    const now = Date.parse("2026-10-24T12:00:00Z");
+    expect(closesInLabel("2026-10-27T12:00:00Z", now)).toBe("Closes in 3 days");
+    expect(closesInLabel("2026-10-24T11:00:00Z", now)).toBe("Voting closed");
+  });
+  it("lists guests who haven't voted on open polls", () => {
+    const members: MemberView[] = [
+      { id: "m1", name: "Ana", isOrganizer: true, votedPollIds: ["p"] },
+      { id: "m2", name: "Ben", isOrganizer: false, votedPollIds: [] },
+    ];
+    expect(pendingVoters(members, [poll("p", 1, 0)]).map((m) => m.name)).toEqual(["Ben"]);
+    expect(pendingVoters(members, [poll("p", 1, 0, { locked: true })])).toEqual([]);
+  });
+  it("locked stay and activity flow into totals and itinerary", () => {
+    const s = applyLocks(trip, [{ kind: "stay", refId: "h1", locked: true }, { kind: "activity", refId: "a1", locked: true }]);
+    expect(s.selectedStayId).toBe("h1");
+    expect(plannedActivityIds(s)).toEqual(["a1"]);
+    const t = calcTotals(s);
+    expect(t.lodging).toBe(400);
+    expect(t.activities).toBe(200);
+  });
+});
