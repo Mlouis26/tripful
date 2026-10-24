@@ -1,5 +1,6 @@
 // Group voting: pure helpers shared by the group page and tests.
 import { OVERLOAD_HOURS, placeActivity, plannedActivityIds, slotHours, slotKey, slots, tripDays, type TripState } from "./trip";
+import type { PaymentRow, PaymentSettings } from "./payments";
 
 export type Choice = "yes" | "maybe" | "no";
 export type PollKind = "stay" | "flight" | "activity";
@@ -17,8 +18,14 @@ export type PollView = {
   voters: { name: string; choice: Choice }[];
   myChoice: Choice | null;
 };
-export type MemberView = { id: string; name: string; isOrganizer: boolean; votedPollIds: string[] };
-export type GroupView = { id: string; trip: TripState; me: MemberView | null; members: MemberView[]; polls: PollView[] };
+export type MemberView = { id: string; name: string; isOrganizer: boolean; votedPollIds: string[]; origin: string | null };
+export type GroupView = {
+  id: string; trip: TripState; me: MemberView | null; members: MemberView[]; polls: PollView[];
+  paymentSettings: PaymentSettings;
+  /** Organizer sees every payment; a guest sees only their own. */
+  payments: PaymentRow[];
+  collected: number;
+};
 
 /** Yes = 2 points, Maybe = 1, No = 0; ties broken by more Yes votes. */
 export function score(c: Counts) {
