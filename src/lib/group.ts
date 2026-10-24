@@ -1,6 +1,30 @@
 // Group voting: pure helpers shared by the group page and tests.
-import { OVERLOAD_HOURS, placeActivity, plannedActivityIds, slotHours, slotKey, slots, tripDays, type TripState } from "./trip";
+import { guessLinkType, OVERLOAD_HOURS, placeActivity, plannedActivityIds, slotHours, slotKey, slots, tripDays, type TripState } from "./trip";
 import type { PaymentRow, PaymentSettings } from "./payments";
+import type { Activity } from "./trip";
+
+export type GroupActivityView = {
+  id: string; memberId: string; suggestedBy: string; name: string; category: string;
+  costPerPerson: number | null; link: string | null; notes: string;
+};
+/** Poll / itinerary id for a guest-submitted activity. */
+export const groupActivityRef = (id: string) => `u:${id}`;
+
+export function toActivity(g: GroupActivityView): Activity {
+  return {
+    id: groupActivityRef(g.id), name: g.name, category: g.category, costPerPerson: g.costPerPerson ?? 0, costUnknown: g.costPerPerson == null,
+    description: g.notes, notes: g.notes, website: g.link, linkType: guessLinkType(g.category), source: "group", suggestedBy: g.suggestedBy,
+  };
+}
+/** Guest submissions join the trip's activities so the itinerary, locks and calculator treat them like any other. */
+export function withGroupActivities(state: TripState, list: GroupActivityView[]): TripState {
+  const own = state.suggestions.activities.filter((a) => a.source !== "group");
+  return { ...state, suggestions: { ...state.suggestions, activities: [...own, ...list.map(toActivity)] } };
+}
+/** Guest submissions live in their own table, so they're dropped before the trip snapshot is saved. */
+export function withoutGroupActivities(state: TripState): TripState {
+  return { ...state, suggestions: { ...state.suggestions, activities: state.suggestions.activities.filter((a) => a.source !== "group") } };
+}
 
 export type Choice = "yes" | "maybe" | "no";
 export type PollKind = "stay" | "flight" | "activity";
@@ -25,6 +49,8 @@ export type GroupView = {
   /** Organizer sees every payment; a guest sees only their own. */
   payments: PaymentRow[];
   collected: number;
+  activities: GroupActivityView[];
+  autoVoteActivities: boolean;
 };
 
 /** Yes = 2 points, Maybe = 1, No = 0; ties broken by more Yes votes. */
