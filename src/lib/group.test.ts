@@ -17,7 +17,7 @@ const poll = (id: string, yes: number, maybe: number, extra: Partial<PollView> =
 
 describe("group voting", () => {
   it("ranks Yes as 2 points and Maybe as 1", () => {
-    expect(rankPolls([poll("a", 1, 0), poll("b", 0, 3), poll("c", 2, 0)]).map((p) => p.id)).toEqual(["b", "c", "a"]);
+    expect(rankPolls([poll("a", 1, 0), poll("b", 0, 3), poll("c", 2, 0)]).map((p) => p.id)).toEqual(["c", "b", "a"]);
   });
   it("breaks ties with more Yes votes", () => {
     expect(rankPolls([poll("a", 0, 2), poll("b", 1, 0)]).map((p) => p.id)).toEqual(["b", "a"]);
