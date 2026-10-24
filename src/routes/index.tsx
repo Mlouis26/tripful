@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { TripPlanner } from "@/components/TripPlanner";
 import { generateTrip } from "@/lib/trip.functions";
-import { defaultExtras, tripTypes, type TripInput, type TripState, type TripType } from "@/lib/trip";
+import { defaultExtras, interestOptions, lodgingOptions, tripTypes, type Lodging, type TripInput, type TripState, type TripType } from "@/lib/trip";
 import { clearTripSnapshot, loadTripSnapshot } from "@/lib/trip-store";
 import { cn } from "@/lib/utils";
 
@@ -40,12 +40,20 @@ function Index() {
     const saved = loadTripSnapshot();
     if (saved) setTrip(saved);
   }, []);
-  type FormState = { destination: string; checkIn: string; checkOut: string; people: string; vibe: string; budget: string; tripType: TripType };
+  type FormState = { destination: string; checkIn: string; checkOut: string; people: string; vibe: string; budget: string; tripType: TripType; lodging: Lodging };
   const [form, setForm] = useState<FormState>(() => {
     const a = new Date(Date.now() + 30 * 86400000);
     const b = new Date(a.getTime() + 3 * 86400000);
-    return { destination: "Austin, TX", checkIn: iso(a), checkOut: iso(b), people: "8", vibe: "", budget: "", tripType: "group" };
+    return { destination: "Austin, TX", checkIn: iso(a), checkOut: iso(b), people: "8", vibe: "", budget: "", tripType: "group", lodging: "both" };
   });
+  const [interests, setInterests] = useState<string[]>([]);
+  const [customInterest, setCustomInterest] = useState("");
+  const toggleInterest = (i: string) => setInterests((xs) => (xs.includes(i) ? xs.filter((x) => x !== i) : [...xs, i]));
+  const addCustom = () => {
+    const v = customInterest.trim().slice(0, 40);
+    if (v && !interests.some((x) => x.toLowerCase() === v.toLowerCase())) setInterests((xs) => [...xs, v]);
+    setCustomInterest("");
+  };
   const [origins, setOrigins] = useState([{ city: "", travelers: "" }]);
   // null = follow trip check-in / check-out
   const [departDate, setDepartDate] = useState<string | null>(null);
@@ -73,6 +81,8 @@ function Index() {
       vibe: form.vibe.trim(),
       budget: form.budget ? Number(form.budget) : null,
       tripType: form.tripType,
+      lodging: form.lodging,
+      ...(interests.length ? { interests } : {}),
       ...(cleanOrigins.length ? { origins: cleanOrigins, departDate: depart, returnDate: ret } : {}),
     };
     setLoading(true);
@@ -154,6 +164,40 @@ function Index() {
             <div className="grid grid-cols-2 gap-3">
               <Field label="Departure flight"><Input type="date" value={depart} onChange={(e) => setDepartDate(e.target.value)} /></Field>
               <Field label="Return flight"><Input type="date" value={ret} onChange={(e) => setReturnDate(e.target.value)} /></Field>
+            </div>
+          </div>
+          <div>
+            <span className="mb-1 block text-sm font-semibold">Lodging type</span>
+            <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Lodging type">
+              {lodgingOptions.map((l) => {
+                const on = form.lodging === l.id;
+                return (
+                  <button key={l.id} type="button" role="radio" aria-checked={on} onClick={() => setForm((f) => ({ ...f, lodging: l.id }))}
+                    className={cn("rounded-2xl border-2 px-2 py-2 text-sm font-semibold transition", on ? "border-primary bg-secondary/60" : "border-border bg-muted/40 hover:border-ring")}>
+                    {l.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div>
+            <span className="mb-1 block text-sm font-semibold">Interests</span>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Interests">
+              {[...interestOptions, ...interests.filter((i) => !interestOptions.includes(i))].map((i) => {
+                const on = interests.includes(i);
+                return (
+                  <button key={i} type="button" aria-pressed={on} onClick={() => toggleInterest(i)}
+                    className={cn("rounded-full border px-3 py-1 text-sm font-medium transition", on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-muted/40 hover:border-ring")}>
+                    {i}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-2 flex gap-2">
+              <Input aria-label="Custom interest" placeholder="Add your own (e.g. wine tasting)" maxLength={40} value={customInterest}
+                onChange={(e) => setCustomInterest(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addCustom(); } }} />
+              <Button type="button" variant="outline" onClick={addCustom} disabled={!customInterest.trim()}><Plus className="size-4" />Add</Button>
             </div>
           </div>
           <Field label="The vibe">
