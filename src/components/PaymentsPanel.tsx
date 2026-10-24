@@ -173,7 +173,7 @@ function RecordForm({ creds, row, onDone }: { g: GroupView; creds: GroupCreds; r
       onSubmit={async (e) => {
         e.preventDefault();
         const n = Number(amount);
-        if (!(n > 0)) return toast.error("Enter an amount.");
+        if (!(n > 0)) { toast.error("Enter an amount."); return; }
         setBusy(true);
         try {
           await rec({ data: { ...creds, targetId: row.m.id, amount: n, method, note, owedAtRecord: row.owed } });

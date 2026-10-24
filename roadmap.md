@@ -3,6 +3,11 @@
 ## Next
 - (nothing pending)
 
+## Done (payments & permissions)
+- [x] Payments tab: per-person owed/paid/balance/status, flight split even vs own, record method + note
+- [x] Deposit milestones with per-person due dates, progress bar, Send reminder, Venmo/Cash App/Zelle link-outs
+- [x] Cost-change flag; organizer-only edits/locks/payments, guests see only their own balance
+
 ## Done (group polls)
 - [x] Invite group link, join with a name, organizer = creator
 - [x] Add to vote on stays, flights, activities; Yes/Maybe/No with live counts, voter names or anonymous
