@@ -12,8 +12,9 @@ import { TripPlanner, type VoteHooks } from "@/components/TripPlanner";
 import { cn } from "@/lib/utils";
 import { addPoll, castVote, getGroup, joinGroup, updateGroupTrip, updatePoll } from "@/lib/group.functions";
 import { PaymentsPanel } from "@/components/PaymentsPanel";
+import { useGroupActivityHooks } from "@/components/GroupActivities";
 import { loadCreds, saveCreds, type GroupCreds } from "@/lib/group-store";
-import { applyLocks, closesInLabel, isClosed, pendingVoters, rankPolls, reminderMessage, type Choice, type GroupView, type PollKind, type PollView } from "@/lib/group";
+import { applyLocks, toActivity, withGroupActivities, withoutGroupActivities, closesInLabel, isClosed, pendingVoters, rankPolls, reminderMessage, type Choice, type GroupView, type PollKind, type PollView } from "@/lib/group";
 import { tripTypeLabel, type TripState } from "@/lib/trip";
 
 export const Route = createFileRoute("/group/$id")({
@@ -130,7 +131,7 @@ function GroupBoard({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; re
     if (!isOrg) return;
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      saveTrip({ data: { ...creds, trip: t as unknown as Record<string, unknown> } }).then(refresh, () => toast.error("Couldn't save your changes."));
+      saveTrip({ data: { ...creds, trip: withoutGroupActivities(t) as unknown as Record<string, unknown> } }).then(refresh, () => toast.error("Couldn't save your changes."));
     }, 800);
   };
   const url = typeof window !== "undefined" ? `${window.location.origin}/group/${g.id}` : "";
@@ -152,7 +153,12 @@ function GroupBoard({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; re
   };
   const lockSig = g.polls.filter((p) => p.locked).map((p) => p.id).sort().join(",");
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const planned = useMemo(() => applyLocks(g.trip, g.polls), [g.trip, lockSig]);
+  const actSig = JSON.stringify(g.activities);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const planned = useMemo(() => applyLocks(withGroupActivities(g.trip, g.activities), g.polls), [g.trip, lockSig, actSig]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const groupActs = useMemo(() => g.activities.map(toActivity), [actSig]);
+  const groupHooks = useGroupActivityHooks(g, creds, refresh);
   const ranked = rankPolls(g.polls);
   const pending = pendingVoters(g.members, g.polls);
 
@@ -260,7 +266,8 @@ function GroupBoard({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; re
           <p className="mx-auto max-w-5xl px-4 pt-4 text-sm text-muted-foreground">
             {isOrg ? "Your changes save for the whole group. Tap “Add to vote” on any flight, stay or activity to put it to the group." : "View only — the organizer edits the plan. Vote on options in the Vote tab."}
           </p>
-          <TripPlanner key={lockSig} initial={planned} vote={hooks} readOnly={!isOrg} onChange={onPlanChange} />
+          <TripPlanner key={lockSig} initial={planned} vote={hooks} readOnly={!isOrg} onChange={onPlanChange} group={groupHooks} groupActivities={groupActs} />
+          {groupHooks.dialog}
         </TabsContent>
 
         <TabsContent value="pay" className="mx-auto max-w-5xl px-4 pb-16">
