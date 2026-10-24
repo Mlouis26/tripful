@@ -160,7 +160,7 @@ function GroupBoard({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; re
         <div className="mx-auto max-w-5xl px-4 pt-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-sm font-semibold uppercase tracking-widest text-primary">Group {tripTypeLabel(g.trip.input.tripType)}</p>
+              <p className="text-sm font-semibold uppercase tracking-widest text-primary">Voting · {tripTypeLabel(g.trip.input.tripType)}</p>
               <h1 className="text-3xl font-extrabold sm:text-4xl">{g.trip.input.destination}</h1>
               <p className="text-sm text-muted-foreground">You're in as <strong>{me.name}</strong>{isOrg ? " · organizer" : ""}</p>
             </div>
