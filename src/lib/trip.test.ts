@@ -42,3 +42,32 @@ describe("cost calculator", () => {
     expect(t.total).toBe(2200 + 10 * 3 * 5 + 20 * 3 * 5 + 30 * 5);
   });
 });
+
+import { placeActivity, removeFromItinerary, slotHours, tripDays, OVERLOAD_HOURS } from "./trip";
+
+describe("itinerary", () => {
+  const empty = { ...base, extras: { foodPerPersonPerDay: 0, drinksPerPersonPerDay: 0, transportPerPerson: 0 }, selectedActivityIds: [] };
+  it("activities on the itinerary count toward the total", () => {
+    const t = calcTotals({ ...empty, itinerary: { "1:evening": ["a2"] } });
+    expect(t.activities).toBe(100 * 5);
+  });
+  it("removing an activity from the itinerary drops its cost", () => {
+    const it = removeFromItinerary({ "1:evening": ["a2"] }, "a2");
+    expect(calcTotals({ ...empty, itinerary: it }).activities).toBe(0);
+  });
+  it("moving between days keeps the activity once", () => {
+    const it = placeActivity({ "0:morning": ["a1", "a2"] }, "a1", "2:evening");
+    expect(it).toEqual({ "0:morning": ["a2"], "2:evening": ["a1"] });
+  });
+  it("reorders within a slot", () => {
+    expect(placeActivity({ "0:morning": ["a1", "a2"] }, "a2", "0:morning", 0)["0:morning"]).toEqual(["a2", "a1"]);
+  });
+  it("one day column per trip day, check-in through check-out", () => {
+    expect(tripDays(base.input)).toEqual(["2026-11-06", "2026-11-07", "2026-11-08", "2026-11-09"]);
+  });
+  it("a slot over 4 hours is overloaded", () => {
+    const acts = [{ id: "x", name: "", category: "", costPerPerson: 0, description: "", durationHours: 3 }, { id: "y", name: "", category: "", costPerPerson: 0, description: "", durationHours: 2 }];
+    expect(slotHours(["x", "y"], acts)).toBeGreaterThan(OVERLOAD_HOURS);
+    expect(OVERLOAD_HOURS).toBe(4);
+  });
+});
