@@ -21,6 +21,7 @@ export type Database = {
           is_organizer: boolean
           joined_at: string
           name: string
+          origin: string | null
           token_hash: string
         }
         Insert: {
@@ -29,6 +30,7 @@ export type Database = {
           is_organizer?: boolean
           joined_at?: string
           name: string
+          origin?: string | null
           token_hash: string
         }
         Update: {
@@ -37,6 +39,7 @@ export type Database = {
           is_organizer?: boolean
           joined_at?: string
           name?: string
+          origin?: string | null
           token_hash?: string
         }
         Relationships: [
@@ -45,6 +48,54 @@ export type Database = {
             columns: ["group_id"]
             isOneToOne: false
             referencedRelation: "trip_groups"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      payments: {
+        Row: {
+          amount: number
+          group_id: string
+          id: string
+          member_id: string
+          method: string
+          note: string
+          owed_at_record: number
+          received_at: string
+        }
+        Insert: {
+          amount: number
+          group_id: string
+          id?: string
+          member_id: string
+          method: string
+          note?: string
+          owed_at_record?: number
+          received_at?: string
+        }
+        Update: {
+          amount?: number
+          group_id?: string
+          id?: string
+          member_id?: string
+          method?: string
+          note?: string
+          owed_at_record?: number
+          received_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payments_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "trip_groups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payments_member_id_fkey"
+            columns: ["member_id"]
+            isOneToOne: false
+            referencedRelation: "group_members"
             referencedColumns: ["id"]
           },
         ]
@@ -133,16 +184,19 @@ export type Database = {
         Row: {
           created_at: string
           id: string
+          payment_settings: Json
           trip: Json
         }
         Insert: {
           created_at?: string
           id?: string
+          payment_settings?: Json
           trip: Json
         }
         Update: {
           created_at?: string
           id?: string
+          payment_settings?: Json
           trip?: Json
         }
         Relationships: []
