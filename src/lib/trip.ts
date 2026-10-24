@@ -200,3 +200,20 @@ export function describeTrip(state: TripState): string {
     .filter(Boolean)
     .join("\n");
 }
+
+/** Take an activity off the itinerary wherever it is. */
+export function removeFromItinerary(it: Itinerary, id: string): Itinerary {
+  const next: Itinerary = {};
+  for (const [k, ids] of Object.entries(it)) next[k] = ids.filter((x) => x !== id);
+  return next;
+}
+
+/** Put an activity in a slot (moving it if already placed). index defaults to the end. */
+export function placeActivity(it: Itinerary, id: string, key: string, index?: number): Itinerary {
+  const next = removeFromItinerary(it, id);
+  const list = [...(next[key] ?? [])];
+  const at = index === undefined || index < 0 || index > list.length ? list.length : index;
+  list.splice(at, 0, id);
+  next[key] = list;
+  return next;
+}
