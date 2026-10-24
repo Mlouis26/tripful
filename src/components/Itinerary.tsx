@@ -70,10 +70,8 @@ export function ItineraryDnd({
     if (!id || !over?.slot) return;
     if (over.activityId === id) return;
     const target = itinerary[over.slot] ?? [];
-    let index = over.activityId ? target.indexOf(over.activityId) : undefined;
-    // Moving down within the same slot: land after the hovered card.
-    const from = target.indexOf(id);
-    if (index !== undefined && from !== -1 && from < index) index = index;
+    // Dropped on a card: take its place (works for reorders up or down after removal).
+    const index = over.activityId ? target.indexOf(over.activityId) : undefined;
     onChange(placeActivity(itinerary, id, over.slot, index));
   };
   const active = activities.find((a) => a.id === dragging);
@@ -263,7 +261,6 @@ function SortableItem({ a, slot, state, onChange }: { a: Activity; slot: string;
       <Button variant="ghost" size="icon" className="size-7" aria-label={`Remove ${a.name}`} onClick={() => onChange(removeFromItinerary(it, a.id))}>
         <X className="size-3.5" />
       </Button>
-      <span className="sr-only">{slot}</span>
     </div>
   );
 }

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
-import { BedDouble, Building2, Check, ExternalLink, Share2, Users, Moon, Crown, Plane } from "lucide-react";
+import { BedDouble, Building2, CalendarDays, Check, Clock, ExternalLink, Loader2, RefreshCw, Share2, Sparkles, Users, Moon, Crown, Plane } from "lucide-react";
+import { DraggableActivity, ItineraryBoard, ItineraryDnd, SlotPicker } from "@/components/Itinerary";
 import { toast } from "sonner";
 import assistantMark from "@/assets/assistant-mark.png";
 import { Button } from "@/components/ui/button";
@@ -9,42 +10,111 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { saveTripSnapshot } from "@/lib/trip-store";
-import { calcTotals, flightLink, stayLink, usd, tripTypeLabel, type Stay, type TripState } from "@/lib/trip";
-import { saveTrip } from "@/lib/trip.functions";
+import {
+  calcTotals, flightLink, placeActivity, plannedActivityIds, slots, stayLink, usd, tripTypeLabel, wantsLodging,
+  type Activity, type Itinerary, type Stay, type TripState,
+} from "@/lib/trip";
+import { moreActivities, saveTrip } from "@/lib/trip.functions";
 
 export function TripPlanner({ initial, onReset }: { initial: TripState; onReset?: () => void }) {
   const [state, setState] = useState<TripState>(initial);
   const [saving, setSaving] = useState(false);
   const save = useServerFn(saveTrip);
+  const more = useServerFn(moreActivities);
+  const [busy, setBusy] = useState<string | null>(null); // "regen" | activity id
   const t = useMemo(() => calcTotals(state), [state]);
   const { input, suggestions } = state;
+  const itinerary = state.itinerary ?? {};
+  const planned = plannedActivityIds(state);
+
+  // Chosen rental + chosen hotel (older trips only have selectedStayId).
+  const selectedStay = suggestions.stays.find((s) => s.id === state.selectedStayId);
+  const picks = state.stayPicks ?? (selectedStay ? { [selectedStay.type]: selectedStay.id } : {});
+  const altTotals = (id: string | null | undefined) => (id ? calcTotals({ ...state, selectedStayId: id }) : null);
+  const rentalT = altTotals(picks.airbnb);
+  const hotelT = altTotals(picks.hotel);
+
+  const pickStay = (s: Stay) =>
+    setState((st) => {
+      const cur = st.stayPicks ?? picks;
+      const on = cur[s.type] === s.id;
+      const nextPicks = { ...cur, [s.type]: on ? null : s.id };
+      const other = nextPicks[s.type === "airbnb" ? "hotel" : "airbnb"] ?? null;
+      return { ...st, stayPicks: nextPicks, selectedStayId: on ? (st.selectedStayId === s.id ? other : st.selectedStayId) : s.id };
+    });
+
+  const setItinerary = (next: Itinerary) =>
+    setState((s) => {
+      const placed = new Set(Object.values(next).flat());
+      const removed = Object.values(s.itinerary ?? {}).flat().filter((id) => !placed.has(id));
+      return { ...s, itinerary: next, selectedActivityIds: s.selectedActivityIds.filter((id) => !removed.includes(id)) };
+    });
+  const placeOf = (id: string) => {
+    const key = Object.keys(itinerary).find((k) => itinerary[k]?.includes(id));
+    if (!key) return null;
+    const [d, slot] = key.split(":");
+    return `Day ${Number(d) + 1}, ${slots.find((x) => x.id === slot)?.label ?? ""}`;
+  };
+
+  async function fetchMore(opts: { like?: Activity; count: number }) {
+    const res = await more({
+      data: {
+        input,
+        exclude: suggestions.activities.map((a) => a.name),
+        count: opts.count,
+        ...(opts.like ? { like: { name: opts.like.name, category: opts.like.category, ...(opts.like.interest ? { interest: opts.like.interest } : {}) } } : {}),
+      },
+    });
+    if (!res.ok) throw new Error(res.error);
+    return res.activities;
+  }
+  async function regenerate() {
+    setBusy("regen");
+    try {
+      const keep = suggestions.activities.filter((a) => planned.includes(a.id));
+      const fresh = await fetchMore({ count: Math.max(4, 10 - keep.length) });
+      setState((s) => ({ ...s, suggestions: { ...s.suggestions, activities: [...keep, ...fresh] } }));
+      toast.success("Fresh activity ideas", { description: "Anything on your itinerary was kept." });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't regenerate.");
+    } finally {
+      setBusy(null);
+    }
+  }
+  async function moreLike(a: Activity) {
+    setBusy(a.id);
+    try {
+      const fresh = await fetchMore({ like: a, count: 3 });
+      setState((s) => {
+        const list = [...s.suggestions.activities];
+        list.splice(list.findIndex((x) => x.id === a.id) + 1, 0, ...fresh);
+        return { ...s, suggestions: { ...s.suggestions, activities: list } };
+      });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't find more.");
+    } finally {
+      setBusy(null);
+    }
+  }
 
   // Keep the trip readable by the assistant (and by a reload) for this browser tab.
   useEffect(() => saveTripSnapshot(state), [state]);
 
-  const toggleActivity = (id: string) =>
-    setState((s) => ({
-      ...s,
-      selectedActivityIds: s.selectedActivityIds.includes(id)
-        ? s.selectedActivityIds.filter((x) => x !== id)
-        : [...s.selectedActivityIds, id],
-    }));
-
   const setExtra = (k: keyof TripState["extras"], v: string) =>
     setState((s) => ({ ...s, extras: { ...s.extras, [k]: Math.max(0, Number(v) || 0) } }));
 
-  async function share() {
+  async function share(kind: "trip" | "itinerary" = "trip") {
     setSaving(true);
     try {
       const { id } = await save({ data: state });
-      const url = `${window.location.origin}/trip/${id}`;
+      const url = `${window.location.origin}/trip/${id}${kind === "itinerary" ? "?view=itinerary" : ""}`;
       try {
         await navigator.clipboard.writeText(url);
-        toast.success("Share link copied!", { description: url });
+        toast.success(kind === "itinerary" ? "Read-only itinerary link copied!" : "Share link copied!", { description: url });
       } catch {
         toast.success("Trip saved", { description: url });
       }
-      window.history.replaceState(null, "", `/trip/${id}`);
+      if (kind === "trip") window.history.replaceState(null, "", `/trip/${id}`);
     } catch {
       toast.error("Couldn't save the trip. Try again.");
     } finally {
@@ -82,7 +152,7 @@ export function TripPlanner({ initial, onReset }: { initial: TripState; onReset?
                 Ask Tripful
               </Link>
             </Button>
-            <Button variant="ink" onClick={share} disabled={saving}>
+            <Button variant="ink" onClick={() => share()} disabled={saving}>
               <Share2 className="size-4" />{saving ? "Saving…" : "Save / Share"}
             </Button>
           </div>
@@ -112,49 +182,60 @@ export function TripPlanner({ initial, onReset }: { initial: TripState; onReset?
         </Section>
       )}
 
-      <Section title="Whole-house rentals" icon={<BedDouble className="size-5" />}>
-        {airbnbs.map((s) => (
-          <StayCard key={s.id} stay={s} state={state} nights={t.nights} onSelect={() => setState((st) => ({ ...st, selectedStayId: st.selectedStayId === s.id ? null : s.id }))} />
-        ))}
-      </Section>
-      <Section title="Hotels" icon={<Building2 className="size-5" />}>
-        {hotels.map((s) => (
-          <StayCard key={s.id} stay={s} state={state} nights={t.nights} onSelect={() => setState((st) => ({ ...st, selectedStayId: st.selectedStayId === s.id ? null : s.id }))} />
-        ))}
-      </Section>
+      <LodgingSections
+        airbnbs={wantsLodging(input, "airbnb") ? airbnbs : []}
+        hotels={wantsLodging(input, "hotel") ? hotels : []}
+        render={(s) => <StayCard key={s.id} stay={s} state={state} picked={picks[s.type] === s.id} counted={state.selectedStayId === s.id} nights={t.nights} onSelect={() => pickStay(s)} />}
+      />
 
-      <section className="mx-auto mt-10 max-w-5xl px-4">
-        <h2 className="text-2xl font-extrabold">Activities</h2>
-        <p className="text-sm text-muted-foreground">Tap to add to the plan.</p>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {suggestions.activities.map((a) => {
-            const on = state.selectedActivityIds.includes(a.id);
-            return (
-              <button
-                key={a.id}
-                type="button"
-                onClick={() => toggleActivity(a.id)}
-                className={cn(
-                  "flex gap-3 rounded-2xl border-2 bg-card p-4 text-left shadow-card transition",
-                  on ? "border-accent" : "border-transparent hover:border-border",
-                )}
-              >
-                <span className={cn("mt-0.5 grid size-6 shrink-0 place-items-center rounded-full border-2", on ? "border-accent bg-accent text-accent-foreground" : "border-border")}>
-                  {on && <Check className="size-4" />}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-start justify-between gap-2">
-                    <span className="font-semibold">{a.name}</span>
-                    <span className="shrink-0 text-sm font-semibold">~{usd(a.costPerPerson)}<span className="font-normal text-muted-foreground">/pp</span></span>
-                  </span>
-                  <span className="mt-1 inline-block rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{a.category}</span>
-                  <span className="mt-2 block text-sm text-muted-foreground">{a.description}</span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
+      <ItineraryDnd itinerary={itinerary} activities={suggestions.activities} onChange={setItinerary}>
+        <section className="mx-auto mt-10 max-w-5xl px-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 className="text-2xl font-extrabold">Activities</h2>
+              <p className="text-sm text-muted-foreground">Drag a card onto a day below, or tap “Add to itinerary”.</p>
+            </div>
+            <Button variant="outline" className="rounded-full" onClick={regenerate} disabled={!!busy}>
+              {busy === "regen" ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}Regenerate
+            </Button>
+          </div>
+          {groupBy(suggestions.activities).map(([group, list]) => (
+            <div key={group} className="mt-6">
+              <h3 className="text-sm font-bold uppercase tracking-widest text-primary">{group}</h3>
+              <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {list.map((a) => (
+                  <DraggableActivity key={a.id} id={a.id}>
+                    <ActivityCard
+                      a={a}
+                      state={state}
+                      place={placeOf(a.id)}
+                      ticked={!placeOf(a.id) && state.selectedActivityIds.includes(a.id)}
+                      loadingMore={busy === a.id}
+                      disabled={!!busy}
+                      onPlace={(key) => setItinerary(placeActivity(itinerary, a.id, key))}
+                      onUntick={() => setState((s) => ({ ...s, selectedActivityIds: s.selectedActivityIds.filter((x) => x !== a.id) }))}
+                      onMore={() => moreLike(a)}
+                    />
+                  </DraggableActivity>
+                ))}
+              </div>
+            </div>
+          ))}
+        </section>
+
+        <section className="mx-auto mt-10 max-w-5xl px-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-2xl font-extrabold"><CalendarDays className="size-5" />Itinerary</h2>
+              <p className="text-sm text-muted-foreground">Drag to reorder or move between days. Everything here counts toward the total.</p>
+            </div>
+            <Button variant="outline" className="rounded-full" onClick={() => share("itinerary")} disabled={saving}>
+              <Share2 className="size-4" />Share itinerary
+            </Button>
+          </div>
+          <div className="mt-4"><ItineraryBoard state={state} onChange={setItinerary} /></div>
+        </section>
+      </ItineraryDnd>
 
       <section className="mx-auto mt-10 max-w-5xl px-4">
         <h2 className="text-2xl font-extrabold">Other estimates</h2>
@@ -198,7 +279,24 @@ export function TripPlanner({ initial, onReset }: { initial: TripState; onReset?
               <div className="font-display text-3xl font-extrabold text-sunset">{usd(t.perPerson)}</div>
             </div>
           </div>
-          {!state.selectedStayId && <p className="mt-1 text-xs opacity-75">Pick a stay to include lodging.</p>}
+          {rentalT && hotelT ? (
+            <div className="mt-2 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Compare lodging">
+              {([["airbnb", "Rental", picks.airbnb, rentalT], ["hotel", "Hotel", picks.hotel, hotelT]] as const).map(([k, lbl, id, tt]) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="radio"
+                  aria-checked={state.selectedStayId === id}
+                  onClick={() => setState((s) => ({ ...s, selectedStayId: id ?? null }))}
+                  className={cn("rounded-xl border px-3 py-1.5 text-left text-xs transition", state.selectedStayId === id ? "border-sunset bg-ink-foreground/10" : "border-ink-foreground/20 opacity-75")}
+                >
+                  <span className="font-semibold">{lbl}</span> · {usd(tt.total)} · {usd(tt.perPerson)}/pp
+                </button>
+              ))}
+            </div>
+          ) : (
+            !state.selectedStayId && <p className="mt-1 text-xs opacity-75">Pick a stay to include lodging.</p>
+          )}
         </div>
       </div>
     </div>
@@ -214,10 +312,10 @@ function Section({ title, icon, children }: { title: string; icon: React.ReactNo
   );
 }
 
-function StayCard({ stay, state, nights, onSelect }: { stay: Stay; state: TripState; nights: number; onSelect: () => void }) {
-  const on = state.selectedStayId === stay.id;
+function StayCard({ stay, state, nights, picked, counted, onSelect }: { stay: Stay; state: TripState; nights: number; picked: boolean; counted: boolean; onSelect: () => void }) {
+  const on = picked;
   return (
-    <div className={cn("flex flex-col rounded-2xl border-2 bg-card p-4 shadow-card transition", on ? "border-primary" : "border-transparent")}>
+    <div className={cn("flex flex-col rounded-2xl border-2 bg-card p-4 shadow-card transition", counted ? "border-primary" : on ? "border-ring" : "border-transparent")}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="text-lg font-bold leading-tight">{stay.name}</h3>
@@ -232,7 +330,7 @@ function StayCard({ stay, state, nights, onSelect }: { stay: Stay; state: TripSt
       <p className="mt-2 text-xs text-muted-foreground">≈ {usd(stay.nightlyPrice * nights)} for {nights} nights</p>
       <div className="mt-3 flex gap-2">
         <Button onClick={onSelect} variant={on ? "default" : "outline"} className="flex-1 rounded-full">
-          {on ? <><Check className="size-4" />Selected</> : "Select"}
+          {on ? <><Check className="size-4" />{counted ? "Selected" : "Picked to compare"}</> : "Select"}
         </Button>
         <Button asChild variant="ghost" className="rounded-full">
           <a href={stayLink(stay, state.input)} target="_blank" rel="noreferrer">
@@ -253,5 +351,63 @@ function MoneyField({ label, value, onChange }: { label: string; value: number; 
         <Input type="number" min={0} inputMode="numeric" className="pl-7" value={value} onChange={(e) => onChange(e.target.value)} />
       </div>
     </label>
+  );
+}
+
+function groupBy(list: Activity[]): [string, Activity[]][] {
+  const m = new Map<string, Activity[]>();
+  for (const a of list) {
+    const k = a.interest || a.category || "Other";
+    m.set(k, [...(m.get(k) ?? []), a]);
+  }
+  return [...m.entries()];
+}
+
+function LodgingSections({ airbnbs, hotels, render }: { airbnbs: Stay[]; hotels: Stay[]; render: (s: Stay) => React.ReactNode }) {
+  const both = airbnbs.length > 0 && hotels.length > 0;
+  const col = (title: string, icon: React.ReactNode, list: Stay[]) => (
+    <div>
+      <h2 className="flex items-center gap-2 text-2xl font-extrabold">{icon}{title}</h2>
+      <div className={cn("mt-4 grid gap-3", !both && "sm:grid-cols-2")}>{list.map(render)}</div>
+    </div>
+  );
+  return (
+    <section className={cn("mx-auto mt-10 grid max-w-5xl gap-10 px-4", both && "lg:grid-cols-2 lg:gap-6")}>
+      {airbnbs.length > 0 && col("Whole-house rentals", <BedDouble className="size-5" />, airbnbs)}
+      {hotels.length > 0 && col("Hotels", <Building2 className="size-5" />, hotels)}
+      {both && <p className="text-sm text-muted-foreground lg:col-span-2">Pick one of each to compare totals in the bar below.</p>}
+    </section>
+  );
+}
+
+function ActivityCard({
+  a, state, place, ticked, loadingMore, disabled, onPlace, onUntick, onMore,
+}: {
+  a: Activity; state: TripState; place: string | null; ticked: boolean; loadingMore: boolean; disabled: boolean;
+  onPlace: (key: string) => void; onUntick: () => void; onMore: () => void;
+}) {
+  return (
+    <div className={cn("flex h-full cursor-grab flex-col rounded-2xl border-2 bg-card p-4 shadow-card transition active:cursor-grabbing", place || ticked ? "border-accent" : "border-transparent hover:border-border")}>
+      <div className="flex items-start justify-between gap-2">
+        <span className="font-semibold">{a.name}</span>
+        <span className="shrink-0 text-sm font-semibold">~{usd(a.costPerPerson)}<span className="font-normal text-muted-foreground">/pp</span></span>
+      </div>
+      <div className="mt-1 flex flex-wrap gap-1.5 text-xs font-medium text-muted-foreground">
+        <span className="rounded-full bg-muted px-2 py-0.5">{a.category}</span>
+        {!!a.durationHours && <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5"><Clock className="size-3" />~{Math.round(a.durationHours * 10) / 10}h</span>}
+      </div>
+      <p className="mt-2 flex-1 text-sm text-muted-foreground">{a.description}</p>
+      <div className="mt-3 flex flex-wrap items-center gap-2" onPointerDown={(e) => e.stopPropagation()}>
+        {place ? (
+          <SlotPicker state={state} onPick={onPlace} label={place} variant="default" />
+        ) : (
+          <SlotPicker state={state} onPick={onPlace} />
+        )}
+        {ticked && <Button size="sm" variant="ghost" className="rounded-full" onClick={onUntick}><Check className="size-4" />In budget · remove</Button>}
+        <Button size="sm" variant="ghost" className="rounded-full" onClick={onMore} disabled={disabled}>
+          {loadingMore ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}More like this
+        </Button>
+      </div>
+    </div>
   );
 }
