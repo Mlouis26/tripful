@@ -14,6 +14,60 @@ export type Database = {
   }
   public: {
     Tables: {
+      group_activities: {
+        Row: {
+          category: string
+          cost_per_person: number | null
+          created_at: string
+          group_id: string
+          id: string
+          link: string | null
+          member_id: string
+          name: string
+          notes: string
+          updated_at: string
+        }
+        Insert: {
+          category?: string
+          cost_per_person?: number | null
+          created_at?: string
+          group_id: string
+          id?: string
+          link?: string | null
+          member_id: string
+          name: string
+          notes?: string
+          updated_at?: string
+        }
+        Update: {
+          category?: string
+          cost_per_person?: number | null
+          created_at?: string
+          group_id?: string
+          id?: string
+          link?: string | null
+          member_id?: string
+          name?: string
+          notes?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "group_activities_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "trip_groups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "group_activities_member_id_fkey"
+            columns: ["member_id"]
+            isOneToOne: false
+            referencedRelation: "group_members"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       group_members: {
         Row: {
           group_id: string
@@ -182,18 +236,21 @@ export type Database = {
       }
       trip_groups: {
         Row: {
+          auto_vote_activities: boolean
           created_at: string
           id: string
           payment_settings: Json
           trip: Json
         }
         Insert: {
+          auto_vote_activities?: boolean
           created_at?: string
           id?: string
           payment_settings?: Json
           trip: Json
         }
         Update: {
+          auto_vote_activities?: boolean
           created_at?: string
           id?: string
           payment_settings?: Json
