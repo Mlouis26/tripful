@@ -4,6 +4,9 @@
 - (nothing pending)
 
 ## Done
+- [x] Lodging type (rental / hotel / both) with side-by-side sections and rental-vs-hotel total comparison
+- [x] Interest chips + custom interests, activities grouped by interest with duration, Regenerate and More like this
+- [x] Drag-and-drop day itinerary (morning/afternoon/evening), tap fallback, 4h overload warning, survives refresh, feeds totals, read-only share link
 - [x] AI assistant that answers questions about the app and helps plan — separate chats at /assistant/<id>, nothing kept after the page closes, trip-aware answers verified against live totals
 - [x] Pick new app name — Tripful
 - [x] Rename app across copy, SEO/meta, AI prompt, share titles
