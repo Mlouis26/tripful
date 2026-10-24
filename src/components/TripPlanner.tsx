@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
-import { BedDouble, Building2, CalendarDays, Check, Clock, ExternalLink, Loader2, RefreshCw, Share2, Sparkles, Users, Moon, Crown, Plane } from "lucide-react";
+import { BedDouble, Building2, CalendarDays, Check, Clock, ExternalLink, Loader2, RefreshCw, Share2, Sparkles, Users, Moon, Crown, Plane, Vote } from "lucide-react";
 import { DraggableActivity, ItineraryBoard, ItineraryDnd, SlotPicker } from "@/components/Itinerary";
 import { toast } from "sonner";
 import assistantMark from "@/assets/assistant-mark.png";
@@ -15,8 +15,24 @@ import {
   type Activity, type Itinerary, type Stay, type TripState,
 } from "@/lib/trip";
 import { moreActivities, saveTrip } from "@/lib/trip.functions";
+import { InviteGroup } from "@/components/InviteGroup";
+import type { PollKind } from "@/lib/group";
 
-export function TripPlanner({ initial, onReset }: { initial: TripState; onReset?: () => void }) {
+/** Present on a group trip: lets the organizer turn options into poll items. */
+export type VoteHooks = { canAdd: boolean; has: (kind: PollKind, refId: string) => boolean; add: (kind: PollKind, refId: string, label: string) => void };
+
+function VoteButton({ vote, kind, refId, label }: { vote?: VoteHooks | undefined; kind: PollKind; refId: string; label: string }) {
+  if (!vote) return null;
+  const on = vote.has(kind, refId);
+  if (!vote.canAdd && !on) return null;
+  return (
+    <Button size="sm" variant={on ? "secondary" : "ghost"} className="rounded-full" disabled={on || !vote.canAdd} onClick={() => vote.add(kind, refId, label)}>
+      <Vote className="size-4" />{on ? "In the vote" : "Add to vote"}
+    </Button>
+  );
+}
+
+export function TripPlanner({ initial, onReset, vote }: { initial: TripState; onReset?: () => void; vote?: VoteHooks }) {
   const [state, setState] = useState<TripState>(initial);
   const [saving, setSaving] = useState(false);
   const save = useServerFn(saveTrip);
@@ -152,6 +168,7 @@ export function TripPlanner({ initial, onReset }: { initial: TripState; onReset?
                 Ask Tripful
               </Link>
             </Button>
+            {!vote && <InviteGroup state={state} />}
             <Button variant="ink" onClick={() => share()} disabled={saving}>
               <Share2 className="size-4" />{saving ? "Saving…" : "Save / Share"}
             </Button>
@@ -172,11 +189,14 @@ export function TripPlanner({ initial, onReset }: { initial: TripState; onReset?
                   {o.travelers} traveler{o.travelers === 1 ? "" : "s"} · {input.departDate || input.checkIn} → {input.returnDate || input.checkOut}
                 </p>
               </div>
+              <div className="flex gap-2">
+              <VoteButton vote={vote} kind="flight" refId={`${i}:${o.city}`} label={`Flight from ${o.city}`} />
               <Button asChild variant="outline" className="rounded-full">
                 <a href={flightLink(o, input)} target="_blank" rel="noreferrer">
                   Search flights<ExternalLink className="size-4" />
                 </a>
               </Button>
+              </div>
             </div>
           ))}
         </Section>
@@ -185,7 +205,7 @@ export function TripPlanner({ initial, onReset }: { initial: TripState; onReset?
       <LodgingSections
         airbnbs={wantsLodging(input, "airbnb") ? airbnbs : []}
         hotels={wantsLodging(input, "hotel") ? hotels : []}
-        render={(s) => <StayCard key={s.id} stay={s} state={state} picked={picks[s.type] === s.id} counted={state.selectedStayId === s.id} nights={t.nights} onSelect={() => pickStay(s)} />}
+        render={(s) => <StayCard key={s.id} stay={s} state={state} picked={picks[s.type] === s.id} counted={state.selectedStayId === s.id} nights={t.nights} onSelect={() => pickStay(s)} extra={<VoteButton vote={vote} kind="stay" refId={s.id} label={s.name} />} />}
       />
 
       <ItineraryDnd itinerary={itinerary} activities={suggestions.activities} onChange={setItinerary}>
@@ -215,6 +235,7 @@ export function TripPlanner({ initial, onReset }: { initial: TripState; onReset?
                       onPlace={(key) => setItinerary(placeActivity(itinerary, a.id, key))}
                       onUntick={() => setState((s) => ({ ...s, selectedActivityIds: s.selectedActivityIds.filter((x) => x !== a.id) }))}
                       onMore={() => moreLike(a)}
+                      extra={<VoteButton vote={vote} kind="activity" refId={a.id} label={a.name} />}
                     />
                   </DraggableActivity>
                 ))}
@@ -312,7 +333,7 @@ function Section({ title, icon, children }: { title: string; icon: React.ReactNo
   );
 }
 
-function StayCard({ stay, state, nights, picked, counted, onSelect }: { stay: Stay; state: TripState; nights: number; picked: boolean; counted: boolean; onSelect: () => void }) {
+function StayCard({ stay, state, nights, picked, counted, onSelect, extra }: { stay: Stay; state: TripState; nights: number; picked: boolean; counted: boolean; onSelect: () => void; extra?: React.ReactNode }) {
   const on = picked;
   return (
     <div className={cn("flex flex-col rounded-2xl border-2 bg-card p-4 shadow-card transition", counted ? "border-primary" : on ? "border-ring" : "border-transparent")}>
@@ -338,6 +359,7 @@ function StayCard({ stay, state, nights, picked, counted, onSelect }: { stay: St
           </a>
         </Button>
       </div>
+      {extra && <div className="mt-2">{extra}</div>}
     </div>
   );
 }
@@ -381,10 +403,10 @@ function LodgingSections({ airbnbs, hotels, render }: { airbnbs: Stay[]; hotels:
 }
 
 function ActivityCard({
-  a, state, place, ticked, loadingMore, disabled, onPlace, onUntick, onMore,
+  a, state, place, ticked, loadingMore, disabled, onPlace, onUntick, onMore, extra,
 }: {
   a: Activity; state: TripState; place: string | null; ticked: boolean; loadingMore: boolean; disabled: boolean;
-  onPlace: (key: string) => void; onUntick: () => void; onMore: () => void;
+  onPlace: (key: string) => void; onUntick: () => void; onMore: () => void; extra?: React.ReactNode;
 }) {
   return (
     <div className={cn("flex h-full cursor-grab flex-col rounded-2xl border-2 bg-card p-4 shadow-card transition active:cursor-grabbing", place || ticked ? "border-accent" : "border-transparent hover:border-border")}>
@@ -407,6 +429,7 @@ function ActivityCard({
         <Button size="sm" variant="ghost" className="rounded-full" onClick={onMore} disabled={disabled}>
           {loadingMore ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}More like this
         </Button>
+        {extra}
       </div>
     </div>
   );

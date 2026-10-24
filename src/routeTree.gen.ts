@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as AssistantIndexRouteImport } from './routes/assistant.index'
 import { Route as AssistantThreadIdRouteImport } from './routes/assistant.$threadId'
+import { Route as GroupIdRouteImport } from './routes/group.$id'
 import { Route as TripIdRouteImport } from './routes/trip.$id'
 
 const IndexRoute = IndexRouteImport.update({
@@ -35,6 +36,11 @@ const AssistantThreadIdRoute = AssistantThreadIdRouteImport.update({
   path: '/assistant/$threadId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const GroupIdRoute = GroupIdRouteImport.update({
+  id: '/group/$id',
+  path: '/group/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TripIdRoute = TripIdRouteImport.update({
   id: '/trip/$id',
   path: '/trip/$id',
@@ -45,6 +51,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/api/chat': typeof ApiChatRoute
   '/assistant/$threadId': typeof AssistantThreadIdRoute
+  '/group/$id': typeof GroupIdRoute
   '/trip/$id': typeof TripIdRoute
   '/assistant/': typeof AssistantIndexRoute
 }
@@ -52,6 +59,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/api/chat': typeof ApiChatRoute
   '/assistant/$threadId': typeof AssistantThreadIdRoute
+  '/group/$id': typeof GroupIdRoute
   '/trip/$id': typeof TripIdRoute
   '/assistant': typeof AssistantIndexRoute
 }
@@ -60,20 +68,33 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/api/chat': typeof ApiChatRoute
   '/assistant/$threadId': typeof AssistantThreadIdRoute
+  '/group/$id': typeof GroupIdRoute
   '/trip/$id': typeof TripIdRoute
   '/assistant/': typeof AssistantIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/api/chat' | '/assistant/$threadId' | '/trip/$id' | '/assistant/'
+    | '/'
+    | '/api/chat'
+    | '/assistant/$threadId'
+    | '/group/$id'
+    | '/trip/$id'
+    | '/assistant/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/api/chat' | '/assistant/$threadId' | '/trip/$id' | '/assistant'
+  to:
+    | '/'
+    | '/api/chat'
+    | '/assistant/$threadId'
+    | '/group/$id'
+    | '/trip/$id'
+    | '/assistant'
   id:
     | '__root__'
     | '/'
     | '/api/chat'
     | '/assistant/$threadId'
+    | '/group/$id'
     | '/trip/$id'
     | '/assistant/'
   fileRoutesById: FileRoutesById
@@ -82,6 +103,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ApiChatRoute: typeof ApiChatRoute
   AssistantThreadIdRoute: typeof AssistantThreadIdRoute
+  GroupIdRoute: typeof GroupIdRoute
   TripIdRoute: typeof TripIdRoute
   AssistantIndexRoute: typeof AssistantIndexRoute
 }
@@ -116,6 +138,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AssistantThreadIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/group/$id': {
+      id: '/group/$id'
+      path: '/group/$id'
+      fullPath: '/group/$id'
+      preLoaderRoute: typeof GroupIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/trip/$id': {
       id: '/trip/$id'
       path: '/trip/$id'
@@ -130,6 +159,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ApiChatRoute: ApiChatRoute,
   AssistantThreadIdRoute: AssistantThreadIdRoute,
+  GroupIdRoute: GroupIdRoute,
   TripIdRoute: TripIdRoute,
   AssistantIndexRoute: AssistantIndexRoute,
 }

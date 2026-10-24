@@ -1,0 +1,79 @@
+// Group voting: pure helpers shared by the group page and tests.
+import { OVERLOAD_HOURS, placeActivity, plannedActivityIds, slotHours, slotKey, slots, tripDays, type TripState } from "./trip";
+
+export type Choice = "yes" | "maybe" | "no";
+export type PollKind = "stay" | "flight" | "activity";
+export type Counts = Record<Choice, number>;
+
+export type PollView = {
+  id: string;
+  kind: PollKind;
+  refId: string;
+  label: string;
+  deadline: string | null;
+  anonymous: boolean;
+  locked: boolean;
+  counts: Counts;
+  voters: { name: string; choice: Choice }[];
+  myChoice: Choice | null;
+};
+export type MemberView = { id: string; name: string; isOrganizer: boolean; votedPollIds: string[] };
+export type GroupView = { id: string; trip: TripState; me: MemberView | null; members: MemberView[]; polls: PollView[] };
+
+/** Yes = 2 points, Maybe = 1, No = 0; ties broken by more Yes votes. */
+export function score(c: Counts) {
+  return c.yes * 2 + c.maybe;
+}
+export function rankPolls<T extends { counts: Counts }>(polls: T[]): T[] {
+  return [...polls].sort((a, b) => score(b.counts) - score(a.counts) || b.counts.yes - a.counts.yes);
+}
+
+export function isClosed(deadline: string | null, now = Date.now()) {
+  return !!deadline && Date.parse(deadline) <= now;
+}
+
+export function closesInLabel(deadline: string | null, now = Date.now()): string | null {
+  if (!deadline) return null;
+  const ms = Date.parse(deadline) - now;
+  if (Number.isNaN(ms)) return null;
+  if (ms <= 0) return "Voting closed";
+  const days = Math.ceil(ms / 86400000);
+  if (days > 1) return `Closes in ${days} days`;
+  const hours = Math.ceil(ms / 3600000);
+  return hours > 1 ? `Closes in ${hours} hours` : "Closes within the hour";
+}
+
+/** Guests who still have an open poll to vote on. */
+export function pendingVoters(members: MemberView[], polls: PollView[], now = Date.now()): MemberView[] {
+  const open = polls.filter((p) => !p.locked && !isClosed(p.deadline, now)).map((p) => p.id);
+  if (!open.length) return [];
+  return members.filter((m) => open.some((id) => !m.votedPollIds.includes(id)));
+}
+
+export function reminderMessage(names: string[], destination: string, url: string) {
+  const who = names.length ? `Hey ${names.join(", ")}!` : "Hey everyone!";
+  return `${who} We're voting on the ${destination} trip — stays, flights and activities. Tap to add your Yes / Maybe / No: ${url}`;
+}
+
+/** Locked stays become the counted stay; locked activities are budgeted and placed on the itinerary. */
+export function applyLocks(state: TripState, polls: Pick<PollView, "kind" | "refId" | "locked">[]): TripState {
+  const locked = polls.filter((p) => p.locked);
+  let next: TripState = { ...state };
+  for (const p of locked.filter((p) => p.kind === "stay")) {
+    const stay = state.suggestions.stays.find((s) => s.id === p.refId);
+    if (!stay) continue;
+    next = { ...next, selectedStayId: stay.id, stayPicks: { ...(next.stayPicks ?? {}), [stay.type]: stay.id } };
+  }
+  const days = tripDays(state.input);
+  for (const p of locked.filter((p) => p.kind === "activity")) {
+    const act = state.suggestions.activities.find((a) => a.id === p.refId);
+    if (!act || plannedActivityIds(next).includes(act.id)) continue;
+    const it = next.itinerary ?? {};
+    const keys = days.flatMap((_, d) => slots.map((s) => slotKey(d, s.id)));
+    const key =
+      keys.find((k) => slotHours(it[k] ?? [], state.suggestions.activities) + (act.durationHours ?? 0) <= OVERLOAD_HOURS) ??
+      keys[keys.length - 1] ?? slotKey(0, "evening");
+    next = { ...next, itinerary: placeActivity(it, act.id, key) };
+  }
+  return next;
+}

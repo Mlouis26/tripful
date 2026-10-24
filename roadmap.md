@@ -3,6 +3,12 @@
 ## Next
 - (nothing pending)
 
+## Done (group polls)
+- [x] Invite group link, join with a name, organizer = creator
+- [x] Add to vote on stays, flights, activities; Yes/Maybe/No with live counts, voter names or anonymous
+- [x] Top picks ranking + Lock in (locked stays/activities flow into totals and itinerary)
+- [x] Per-poll deadline with "Closes in X days"; guest list with pending voters and Copy reminder message
+
 ## Done
 - [x] Lodging type (rental / hotel / both) with side-by-side sections and rental-vs-hotel total comparison
 - [x] Interest chips + custom interests, activities grouped by interest with duration, Regenerate and More like this

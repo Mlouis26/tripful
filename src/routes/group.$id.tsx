@@ -1,0 +1,335 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { BedDouble, Check, Clock, Copy, Crown, EyeOff, Lock, Plane, Sparkles, Trash2, Trophy, Unlock, UserPlus, Users } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TripPlanner, type VoteHooks } from "@/components/TripPlanner";
+import { cn } from "@/lib/utils";
+import { addPoll, castVote, getGroup, joinGroup, updatePoll } from "@/lib/group.functions";
+import { loadCreds, saveCreds, type GroupCreds } from "@/lib/group-store";
+import { applyLocks, closesInLabel, isClosed, pendingVoters, rankPolls, reminderMessage, type Choice, type GroupView, type PollKind, type PollView } from "@/lib/group";
+import { tripTypeLabel } from "@/lib/trip";
+
+export const Route = createFileRoute("/group/$id")({
+  head: () => ({
+    meta: [
+      { title: "Vote on the trip — Tripful" },
+      { name: "description", content: "Join the group with just your name and vote Yes, Maybe or No on stays, flights and activities." },
+      { property: "og:title", content: "You're invited to vote on a trip — Tripful" },
+      { property: "og:description", content: "Join with just your name and vote on stays, flights and activities." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: GroupPage,
+});
+
+const kindIcon: Record<PollKind, React.ReactNode> = {
+  stay: <BedDouble className="size-4" />,
+  flight: <Plane className="size-4" />,
+  activity: <Sparkles className="size-4" />,
+};
+const choices: { id: Choice; label: string }[] = [
+  { id: "yes", label: "Yes" },
+  { id: "maybe", label: "Maybe" },
+  { id: "no", label: "No" },
+];
+
+function GroupPage() {
+  const { id } = Route.useParams();
+  const [creds, setCreds] = useState<GroupCreds | null>(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    setCreds(loadCreds(id));
+    setReady(true);
+  }, [id]);
+  const fetchGroup = useServerFn(getGroup);
+  const qc = useQueryClient();
+  const qk = ["group", id, creds?.memberId ?? null];
+  const { data: g, isLoading } = useQuery({
+    queryKey: qk,
+    enabled: ready,
+    refetchInterval: 4000, // live-ish counts without exposing votes to the browser directly
+    queryFn: () => fetchGroup({ data: { groupId: id, ...(creds ? { memberId: creds.memberId, token: creds.token } : {}) } }),
+  });
+  const refresh = () => qc.invalidateQueries({ queryKey: ["group", id] });
+
+  if (!ready || isLoading) return <main className="grid min-h-screen place-items-center text-muted-foreground">Loading trip…</main>;
+  if (!g) {
+    return (
+      <main className="grid min-h-screen place-items-center px-4 text-center">
+        <div>
+          <h1 className="text-3xl font-extrabold">Trip not found</h1>
+          <Link to="/" className="mt-4 inline-block font-semibold text-primary">Plan a new trip →</Link>
+        </div>
+      </main>
+    );
+  }
+  if (!g.me || !creds) return <JoinForm group={g} onJoined={(c) => { saveCreds(c); setCreds(c); }} />;
+  return <GroupBoard g={g} creds={creds} refresh={refresh} />;
+}
+
+function JoinForm({ group, onJoined }: { group: GroupView; onJoined: (c: GroupCreds) => void }) {
+  const join = useServerFn(joinGroup);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const organizer = group.members.find((m) => m.isOrganizer)?.name;
+  return (
+    <main className="min-h-screen">
+      <div className="mx-auto max-w-md px-4 py-16">
+        <p className="text-sm font-semibold uppercase tracking-widest text-primary">{tripTypeLabel(group.trip.input.tripType)}</p>
+        <h1 className="mt-1 text-4xl font-extrabold">{group.trip.input.destination}</h1>
+        <p className="mt-2 text-muted-foreground">
+          {organizer ? `${organizer} invited you` : "You're invited"} to vote on stays, flights and activities. {group.members.length} joined so far.
+        </p>
+        <form
+          className="mt-6 space-y-3 rounded-3xl bg-card p-5 shadow-card"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!name.trim()) return;
+            setBusy(true);
+            try {
+              onJoined(await join({ data: { groupId: group.id, name: name.trim() } }));
+            } catch {
+              toast.error("Couldn't join. Try again.");
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <label className="block">
+            <span className="mb-1 block text-sm font-semibold">Your name</span>
+            <Input autoFocus maxLength={40} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Jordan" />
+          </label>
+          <Button type="submit" variant="hero" className="w-full" disabled={busy || !name.trim()}>
+            <UserPlus className="size-4" />{busy ? "Joining…" : "Join the trip"}
+          </Button>
+          <p className="text-center text-xs text-muted-foreground">No account needed.</p>
+        </form>
+      </div>
+    </main>
+  );
+}
+
+function GroupBoard({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; refresh: () => void }) {
+  const me = g.me!;
+  const isOrg = me.isOrganizer;
+  const add = useServerFn(addPoll);
+  const upd = useServerFn(updatePoll);
+  const vote = useServerFn(castVote);
+  const url = typeof window !== "undefined" ? `${window.location.origin}/group/${g.id}` : "";
+
+  const run = async (p: Promise<unknown>, ok?: string) => {
+    try {
+      await p;
+      if (ok) toast.success(ok);
+      refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Something went wrong.");
+    }
+  };
+
+  const hooks: VoteHooks = {
+    canAdd: isOrg,
+    has: (kind, refId) => g.polls.some((p) => p.kind === kind && p.refId === refId),
+    add: (kind, refId, label) => run(add({ data: { ...creds, kind, refId, label } }), "Added to the vote"),
+  };
+  const lockSig = g.polls.filter((p) => p.locked).map((p) => p.id).sort().join(",");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const planned = useMemo(() => applyLocks(g.trip, g.polls), [g.trip, lockSig]);
+  const ranked = rankPolls(g.polls);
+  const pending = pendingVoters(g.members, g.polls);
+
+  const copy = async (text: string, msg: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(msg);
+    } catch {
+      toast.message(text);
+    }
+  };
+
+  return (
+    <main className="min-h-screen">
+      <Tabs defaultValue="vote">
+        <div className="mx-auto max-w-5xl px-4 pt-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold uppercase tracking-widest text-primary">Voting · {tripTypeLabel(g.trip.input.tripType)}</p>
+              <h1 className="text-3xl font-extrabold sm:text-4xl">{g.trip.input.destination}</h1>
+              <p className="text-sm text-muted-foreground">You're in as <strong>{me.name}</strong>{isOrg ? " · organizer" : ""}</p>
+            </div>
+            <Button variant="outline" className="rounded-full" onClick={() => copy(url, "Invite link copied!")}>
+              <Copy className="size-4" />Copy invite link
+            </Button>
+          </div>
+          <TabsList className="mt-4 w-full justify-start overflow-x-auto rounded-full sm:w-auto">
+            <TabsTrigger value="vote" className="rounded-full">Vote</TabsTrigger>
+            <TabsTrigger value="top" className="rounded-full">Top picks</TabsTrigger>
+            <TabsTrigger value="guests" className="rounded-full">Guests ({g.members.length})</TabsTrigger>
+            <TabsTrigger value="plan" className="rounded-full">Trip plan</TabsTrigger>
+          </TabsList>
+        </div>
+
+        <TabsContent value="vote" className="mx-auto max-w-5xl px-4 pb-16">
+          {g.polls.length === 0 ? (
+            <Empty isOrg={isOrg} />
+          ) : (
+            <div className="mt-4 grid gap-3 md:grid-cols-2">
+              {g.polls.map((p) => (
+                <PollCard
+                  key={p.id}
+                  p={p}
+                  isOrg={isOrg}
+                  onVote={(c) => run(vote({ data: { ...creds, pollId: p.id, choice: c } }))}
+                  onUpdate={(patch) => run(upd({ data: { ...creds, pollId: p.id, ...patch } }))}
+                />
+              ))}
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="top" className="mx-auto max-w-5xl px-4 pb-16">
+          <p className="mt-4 text-sm text-muted-foreground">Ranked by votes: Yes = 2 points, Maybe = 1. Locked picks go straight into the cost calculator and itinerary.</p>
+          {ranked.length === 0 ? <Empty isOrg={isOrg} /> : (
+            <ol className="mt-4 space-y-2">
+              {ranked.map((p, i) => (
+                <li key={p.id} className={cn("flex flex-wrap items-center gap-3 rounded-2xl border-2 bg-card p-4 shadow-card", p.locked ? "border-primary" : "border-transparent")}>
+                  <span className="grid size-8 place-items-center rounded-full bg-secondary font-bold">{i === 0 ? <Trophy className="size-4 text-primary" /> : i + 1}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="flex items-center gap-1.5 font-semibold">{kindIcon[p.kind]}{p.label}</p>
+                    <p className="text-sm text-muted-foreground">{p.counts.yes} yes · {p.counts.maybe} maybe · {p.counts.no} no</p>
+                  </div>
+                  {p.locked && <span className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-xs font-bold text-primary-foreground"><Lock className="size-3" />Locked in</span>}
+                  {isOrg && (
+                    <Button size="sm" variant={p.locked ? "outline" : "hero"} className="rounded-full" onClick={() => run(upd({ data: { ...creds, pollId: p.id, locked: !p.locked } }), p.locked ? "Unlocked" : "Locked in")}>
+                      {p.locked ? <><Unlock className="size-4" />Unlock</> : <><Lock className="size-4" />Lock in</>}
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+        </TabsContent>
+
+        <TabsContent value="guests" className="mx-auto max-w-5xl px-4 pb-16">
+          <ul className="mt-4 divide-y rounded-2xl bg-card shadow-card">
+            {g.members.map((m) => {
+              const waiting = pending.some((x) => x.id === m.id);
+              return (
+                <li key={m.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                  <span className="flex items-center gap-2 font-semibold">
+                    {m.isOrganizer ? <Crown className="size-4 text-primary" /> : <Users className="size-4 text-muted-foreground" />}
+                    {m.name}{m.id === me.id ? " (you)" : ""}
+                  </span>
+                  <span className={cn("text-sm", waiting ? "text-destructive" : "text-muted-foreground")}>
+                    {waiting ? "Hasn't voted yet" : <span className="inline-flex items-center gap-1"><Check className="size-4" />All caught up</span>}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-3 text-sm text-muted-foreground">Anyone with the link who hasn't joined won't appear here yet.</p>
+          <Button
+            variant="outline"
+            className="mt-3 rounded-full"
+            onClick={() => copy(reminderMessage(pending.map((m) => m.name), g.trip.input.destination, url), "Reminder copied — paste it in your group chat")}
+          >
+            <Copy className="size-4" />Copy reminder message
+          </Button>
+        </TabsContent>
+
+        <TabsContent value="plan">
+          {isOrg && <p className="mx-auto max-w-5xl px-4 pt-4 text-sm text-muted-foreground">Tap “Add to vote” on any flight, stay or activity to put it to the group.</p>}
+          <TripPlanner key={lockSig} initial={planned} vote={hooks} />
+        </TabsContent>
+      </Tabs>
+    </main>
+  );
+}
+
+function Empty({ isOrg }: { isOrg: boolean }) {
+  return (
+    <p className="mt-6 rounded-2xl bg-muted/50 p-6 text-center text-muted-foreground">
+      {isOrg ? "Nothing to vote on yet. Open “Trip plan” and tap “Add to vote” on stays, flights or activities." : "The organizer hasn't added anything to vote on yet. Check back soon."}
+    </p>
+  );
+}
+
+function PollCard({ p, isOrg, onVote, onUpdate }: {
+  p: PollView; isOrg: boolean; onVote: (c: Choice) => void;
+  onUpdate: (patch: { deadline?: string | null; anonymous?: boolean; remove?: boolean }) => void;
+}) {
+  const closed = isClosed(p.deadline);
+  const label = closesInLabel(p.deadline);
+  const total = p.counts.yes + p.counts.maybe + p.counts.no;
+  return (
+    <div className={cn("rounded-2xl border-2 bg-card p-4 shadow-card", p.locked ? "border-primary" : "border-transparent")}>
+      <div className="flex items-start justify-between gap-2">
+        <p className="flex items-center gap-1.5 font-semibold">{kindIcon[p.kind]}{p.label}</p>
+        <div className="flex shrink-0 flex-wrap justify-end gap-1 text-xs font-semibold">
+          {p.locked && <span className="inline-flex items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-primary-foreground"><Lock className="size-3" />Locked</span>}
+          {label && <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5", closed ? "bg-muted text-muted-foreground" : "bg-secondary text-secondary-foreground")}><Clock className="size-3" />{label}</span>}
+          {p.anonymous && <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-muted-foreground"><EyeOff className="size-3" />Anonymous</span>}
+        </div>
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-2" role="radiogroup" aria-label={`Vote on ${p.label}`}>
+        {choices.map((c) => {
+          const on = p.myChoice === c.id;
+          return (
+            <button
+              key={c.id}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              disabled={closed || p.locked}
+              onClick={() => onVote(c.id)}
+              className={cn("rounded-xl border-2 px-2 py-2 text-sm font-semibold transition disabled:opacity-60", on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-muted/40 hover:border-ring")}
+            >
+              {c.label} <span className="opacity-75">{p.counts[c.id]}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted">
+        {total > 0 && <div className="flex h-full">
+          <div className="bg-primary" style={{ width: `${(p.counts.yes / total) * 100}%` }} />
+          <div className="bg-accent" style={{ width: `${(p.counts.maybe / total) * 100}%` }} />
+        </div>}
+      </div>
+      {!p.anonymous && p.voters.length > 0 && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {choices.map((c) => {
+            const names = p.voters.filter((v) => v.choice === c.id).map((v) => v.name);
+            return names.length ? `${c.label}: ${names.join(", ")}` : null;
+          }).filter(Boolean).join(" · ")}
+        </p>
+      )}
+      {isOrg && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 border-t pt-3 text-sm">
+          <label className="flex items-center gap-2">
+            <span className="text-muted-foreground">Deadline</span>
+            <Input
+              type="date"
+              className="h-8 w-auto"
+              value={p.deadline ? p.deadline.slice(0, 10) : ""}
+              onChange={(e) => onUpdate({ deadline: e.target.value ? new Date(`${e.target.value}T23:59:59`).toISOString() : null })}
+            />
+          </label>
+          <label className="flex items-center gap-2">
+            <Switch checked={p.anonymous} onCheckedChange={(v) => onUpdate({ anonymous: v })} />
+            <span className="text-muted-foreground">Anonymous</span>
+          </label>
+          <Button size="sm" variant="ghost" className="ml-auto rounded-full" onClick={() => onUpdate({ remove: true })}>
+            <Trash2 className="size-4" />Remove
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
