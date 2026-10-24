@@ -62,10 +62,10 @@ export function ItineraryDnd({
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-  const onStart = (e: DragStartEvent) => setDragging((e.active.data.current?.activityId as string) ?? null);
+  const onStart = (e: DragStartEvent) => setDragging((e.active.data.current?.["activityId"] as string) ?? null);
   const onEnd = (e: DragEndEvent) => {
     setDragging(null);
-    const id = e.active.data.current?.activityId as string | undefined;
+    const id = e.active.data.current?.["activityId"] as string | undefined;
     const over = e.over?.data.current as { slot?: string; activityId?: string } | undefined;
     if (!id || !over?.slot) return;
     if (over.activityId === id) return;

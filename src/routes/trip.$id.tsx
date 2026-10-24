@@ -6,7 +6,7 @@ import { ItineraryBoard } from "@/components/Itinerary";
 import { calcTotals, usd } from "@/lib/trip";
 
 export const Route = createFileRoute("/trip/$id")({
-  validateSearch: (s: Record<string, unknown>): { view?: "itinerary" } => (s.view === "itinerary" ? { view: "itinerary" } : {}),
+  validateSearch: (s: Record<string, unknown>): { view?: "itinerary" } => (s["view"] === "itinerary" ? { view: "itinerary" } : {}),
   loader: async ({ params }) => {
     const trip = await getTrip({ data: { id: params.id } }).catch(() => null);
     if (!trip) throw notFound();
