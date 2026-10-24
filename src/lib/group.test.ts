@@ -29,8 +29,8 @@ describe("group voting", () => {
   });
   it("lists guests who haven't voted on open polls", () => {
     const members: MemberView[] = [
-      { id: "m1", name: "Ana", isOrganizer: true, votedPollIds: ["p"] },
-      { id: "m2", name: "Ben", isOrganizer: false, votedPollIds: [] },
+      { id: "m1", name: "Ana", isOrganizer: true, votedPollIds: ["p"], origin: null },
+      { id: "m2", name: "Ben", isOrganizer: false, votedPollIds: [], origin: null },
     ];
     expect(pendingVoters(members, [poll("p", 1, 0)]).map((m) => m.name)).toEqual(["Ben"]);
     expect(pendingVoters(members, [poll("p", 1, 0, { locked: true })])).toEqual([]);
