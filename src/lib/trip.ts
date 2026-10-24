@@ -84,6 +84,8 @@ export type Stay = {
   sleeps: number;
 };
 
+export type LinkKind = "venue" | "experience" | "event";
+
 export type Activity = {
   id: string;
   name: string;
@@ -92,7 +94,55 @@ export type Activity = {
   description: string;
   durationHours?: number | undefined;
   interest?: string | undefined;
+  linkType?: LinkKind | undefined;
+  /** Official site, only kept when the server could reach it (AI) or the guest typed it. */
+  website?: string | null | undefined;
+  bookingRequired?: boolean | undefined;
+  /** "group" = suggested by a guest (never saved in the trip snapshot), otherwise AI. */
+  source?: "ai" | "group" | undefined;
+  suggestedBy?: string | undefined;
+  notes?: string | undefined;
+  costUnknown?: boolean | undefined;
 };
+
+export type ActivityLink = { href: string; label: string; icon: "map" | "web" | "reviews" };
+
+export function isHttpUrl(s: string | null | undefined): boolean {
+  if (!s) return false;
+  try {
+    const u = new URL(s);
+    return u.protocol === "https:" || u.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+export function guessLinkType(category: string): LinkKind {
+  const c = category.toLowerCase();
+  if (/(concert|event|show|festival|game|match|comedy|theater|theatre)/.test(c)) return "event";
+  if (/(food|restaurant|bar|brew|drink|nightlife|dining|bbq|cafe|club|pub|wine|cocktail|brunch)/.test(c)) return "venue";
+  return "experience";
+}
+
+/** Search links that always resolve; an official website (if known) goes first with search as "More reviews". */
+export function activityLinks(a: Pick<Activity, "name" | "category" | "linkType" | "website">, input: Pick<TripInput, "destination" | "checkIn" | "checkOut">): ActivityLink[] {
+  const city = input.destination;
+  const kind = a.linkType ?? guessLinkType(a.category);
+  const google = (q: string) => `https://www.google.com/search?q=${encodeURIComponent(q)}`;
+  let search: ActivityLink[];
+  if (kind === "venue") {
+    search = [{ href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${a.name} ${city}`)}`, label: "View details", icon: "map" }];
+  } else if (kind === "event") {
+    search = [{ href: google(`${a.name} ${city} ${input.checkIn} to ${input.checkOut}`), label: "View details", icon: "reviews" }];
+  } else {
+    search = [
+      { href: google(`${a.name} ${city}`), label: "View details", icon: "reviews" },
+      { href: `https://www.tripadvisor.com/Search?q=${encodeURIComponent(`${a.name} ${city}`)}`, label: "Tripadvisor", icon: "reviews" },
+    ];
+  }
+  if (isHttpUrl(a.website)) return [{ href: a.website!, label: "View details", icon: "web" }, { ...search[0]!, label: "More reviews" }];
+  return search;
+}
 
 export type Suggestions = { stays: Stay[]; activities: Activity[] };
 
