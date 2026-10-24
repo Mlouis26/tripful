@@ -1,7 +1,7 @@
 import { createOpenAI } from "@ai-sdk/openai";
 import { NoObjectGeneratedError, Output, streamText } from "ai";
 import { z } from "zod";
-import type { Suggestions, TripInput } from "./trip";
+import type { Activity, Suggestions, TripInput } from "./trip";
 
 function createRunIdFetch() {
   let runId: string | undefined;
@@ -14,6 +14,15 @@ function createRunIdFetch() {
   };
 }
 
+const activitySchema = z.object({
+  name: z.string(),
+  category: z.string(),
+  interest: z.string(),
+  costPerPerson: z.number(),
+  durationHours: z.number(),
+  description: z.string(),
+});
+
 const schema = z.object({
   stays: z.array(
     z.object({
@@ -25,14 +34,7 @@ const schema = z.object({
       whyItFits: z.string(),
     }),
   ),
-  activities: z.array(
-    z.object({
-      name: z.string(),
-      category: z.string(),
-      costPerPerson: z.number(),
-      description: z.string(),
-    }),
-  ),
+  activities: z.array(activitySchema),
 });
 
 export class AiError extends Error {
@@ -41,7 +43,7 @@ export class AiError extends Error {
   }
 }
 
-export async function generateSuggestions(input: TripInput): Promise<Suggestions> {
+function provider() {
   const apiKey = process.env["LOVABLE_API_KEY"];
   if (!apiKey) throw new AiError("AI is not configured.", 401);
   const provider = createOpenAI({
@@ -50,7 +52,9 @@ export async function generateSuggestions(input: TripInput): Promise<Suggestions
     headers: { "Lovable-API-Key": apiKey, "X-Lovable-AIG-SDK": "vercel-ai-sdk" },
     fetch: createRunIdFetch(),
   });
+}
 
+function occasionOf(input: TripInput) {
   const occasion =
     input.tripType === "bachelor"
       ? "a bachelor or bachelorette party"
@@ -58,25 +62,23 @@ export async function generateSuggestions(input: TripInput): Promise<Suggestions
         ? "a couples trip — the group is made up of couples"
         : "a group trip with friends";
   const coupleNote = input.tripType === "couples" ? " One bed per couple for stays, and keep activities couple-friendly." : "";
+  return { occasion, coupleNote };
+}
 
-  const prompt = `Plan ${occasion}.
-Destination: ${input.destination}
-Dates: ${input.checkIn} to ${input.checkOut}
-Group size: ${input.people} people
-Vibe: ${input.vibe || "fun, social"}${coupleNote}
-Budget per person: ${input.budget ? `$${input.budget} total` : "not specified"}
-Flying in from: ${input.origins?.length ? input.origins.map((o) => `${o.city} (${o.travelers})`).join(", ") : "not specified"}
-Flights: arrive ${input.departDate || input.checkIn}, leave ${input.returnDate || input.checkOut}
+function interestRule(input: TripInput) {
+  return input.interests?.length
+    ? `Match these interests: ${input.interests.join(", ")}. Set "interest" to exactly one of those labels for each activity and spread activities across all of them.`
+    : `Set "interest" to a short category label like Food, Nightlife, Outdoors, Sports, Chill or Experience.`;
+}
 
-Return exactly 4 stays of type "airbnb" (whole houses or large rentals sleeping at least ${input.people}; nightlyPrice is for the whole house) and exactly 4 of type "hotel" (nightlyPrice is the total for enough rooms for the whole group, assuming 2 per room). Use real, well-known neighborhoods. Hotels should be real hotels where possible.
-Then return 9 activities matched to the vibe across categories like Food, Nightlife, Outdoors, Sports, Chill, Experience. costPerPerson is a USD estimate (0 if free).
-Keep whyItFits and description to one or two short, punchy sentences. All prices in USD, realistic estimates.`;
+const ACTIVITY_RULE = `costPerPerson is a USD estimate (0 if free). durationHours is a realistic estimate of how long it takes (e.g. 1.5).`;
 
+async function run<T extends z.ZodTypeAny>(schemaT: T, prompt: string): Promise<z.infer<T>> {
   const result = streamText({
-    model: provider.responses("openai/gpt-6-astra"),
+    model: provider().responses("openai/gpt-6-astra"),
     instructions: "You are an expert group-trip planner who knows local neighborhoods, venues and typical prices.",
     prompt,
-    output: Output.object({ schema }),
+    output: Output.object({ schema: schemaT }),
     maxRetries: 0,
     providerOptions: {
       openai: {
@@ -88,28 +90,67 @@ Keep whyItFits and description to one or two short, punchy sentences. All prices
       },
     },
   });
-
-  let parsed: z.infer<typeof schema>;
   try {
-    parsed = await result.output;
+    return (await result.output) as z.infer<T>;
   } catch (error) {
-    if (NoObjectGeneratedError.isInstance(error) && error.text) {
-      parsed = schema.parse(JSON.parse(error.text));
-    } else {
-      const status = (error as { statusCode?: number })?.statusCode ?? 500;
-      console.error("AI error", error);
-      const msg =
-        status === 429
-          ? "Too many requests right now — please try again in a minute."
-          : status === 402
-            ? "AI credits are used up for this workspace. Add credits to keep generating trips."
-            : "Couldn't generate suggestions. Please try again.";
-      throw new AiError(msg, status);
-    }
+    if (NoObjectGeneratedError.isInstance(error) && error.text) return schemaT.parse(JSON.parse(error.text));
+    const status = (error as { statusCode?: number })?.statusCode ?? 500;
+    console.error("AI error", error);
+    const msg =
+      status === 429
+        ? "Too many requests right now — please try again in a minute."
+        : status === 402
+          ? "AI credits are used up for this workspace. Add credits to keep generating trips."
+          : "Couldn't generate suggestions. Please try again.";
+    throw new AiError(msg, status);
   }
+}
 
+function tripContext(input: TripInput) {
+  const { occasion, coupleNote } = occasionOf(input);
+  return `Plan ${occasion}.
+Destination: ${input.destination}
+Dates: ${input.checkIn} to ${input.checkOut}
+Group size: ${input.people} people
+Vibe: ${input.vibe || "fun, social"}${coupleNote}`;
+}
+
+export async function generateActivities(
+  input: TripInput,
+  opts: { like?: { name: string; category: string; interest?: string | undefined } | undefined; exclude: string[]; count: number },
+): Promise<Activity[]> {
+  const prompt = `${tripContext(input)}
+
+Return exactly ${opts.count} NEW activities${opts.like ? ` similar to "${opts.like.name}" (${opts.like.interest || opts.like.category}) — same kind of experience, different venues` : " matched to the vibe"}.
+Do not repeat any of these: ${opts.exclude.join("; ") || "none"}.
+${opts.like?.interest ? `Set "interest" to "${opts.like.interest}".` : interestRule(input)}
+${ACTIVITY_RULE} Keep description to one or two short sentences.`;
+  const parsed = await run(z.object({ activities: z.array(activitySchema) }), prompt);
+  const stamp = Date.now().toString(36);
+  return parsed.activities.map((a, i) => ({ ...a, id: `a${stamp}${i}` }));
+}
+
+export async function generateSuggestions(input: TripInput): Promise<Suggestions> {
+  const wantA = (input.lodging ?? "both") !== "hotel";
+  const wantH = (input.lodging ?? "both") !== "airbnb";
+  const lodgingAsk = [
+    wantA ? `exactly 4 stays of type "airbnb" (whole houses or large rentals sleeping at least ${input.people}; nightlyPrice is for the whole house)` : "",
+    wantH ? `exactly 4 stays of type "hotel" (nightlyPrice is the total for enough rooms for the whole group, assuming 2 per room; real hotels where possible)` : "",
+  ].filter(Boolean).join(" and ");
+
+  const prompt = `${tripContext(input)}
+Budget per person: ${input.budget ? `$${input.budget} total` : "not specified"}
+Flying in from: ${input.origins?.length ? input.origins.map((o) => `${o.city} (${o.travelers})`).join(", ") : "not specified"}
+Flights: arrive ${input.departDate || input.checkIn}, leave ${input.returnDate || input.checkOut}
+
+Return ${lodgingAsk}. Use real, well-known neighborhoods. Return no other stay types.
+Then return 10 activities. ${interestRule(input)}
+${ACTIVITY_RULE}
+Keep whyItFits and description to one or two short, punchy sentences. All prices in USD, realistic estimates.`;
+
+  const parsed = await run(schema, prompt);
   return {
-    stays: parsed.stays.map((s, i) => ({ ...s, id: `s${i}` })),
+    stays: parsed.stays.filter((s) => (s.type === "airbnb" ? wantA : wantH)).map((s, i) => ({ ...s, id: `s${i}` })),
     activities: parsed.activities.map((a, i) => ({ ...a, id: `a${i}` })),
   };
 }
