@@ -89,9 +89,9 @@ export function ItineraryDnd({
 
 /** Wraps a results card so it can be dragged onto the itinerary. */
 export function DraggableActivity({ id, children }: { id: string; children: React.ReactNode }) {
-  const { setNodeRef, listeners, attributes, isDragging } = useDraggable({ id: `new:${id}`, data: { activityId: id } });
+  const { setNodeRef, listeners, attributes, isDragging } = useDraggable({ id: `new:${id}`, data: { activityId: id }, attributes: { role: "group", roleDescription: "draggable activity" } });
   return (
-    <div ref={setNodeRef} {...listeners} {...attributes} aria-roledescription="draggable activity" className={cn("touch-manipulation", isDragging && "opacity-40")}>
+    <div ref={setNodeRef} {...listeners} {...attributes} className={cn("touch-manipulation", isDragging && "opacity-40")}>
       {children}
     </div>
   );
