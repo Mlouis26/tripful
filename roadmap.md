@@ -3,6 +3,11 @@
 ## Next
 - (nothing pending)
 
+## Done (activities upgrade)
+- [x] View details links (Maps / Google / Tripadvisor, verified official sites first + More reviews), link icons, Estimate label, Booking required tag
+- [x] Add your own activity (all guests), Suggested by the group section, auto-add to vote with organizer toggle, edit/delete own (organizer any), costs flow once planned/locked
+- [x] Special requests box → 3-4 AI matches
+
 ## Done (payments & permissions)
 - [x] Payments tab: per-person owed/paid/balance/status, flight split even vs own, record method + note
 - [x] Deposit milestones with per-person due dates, progress bar, Send reminder, Venmo/Cash App/Zelle link-outs

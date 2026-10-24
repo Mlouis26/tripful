@@ -21,7 +21,33 @@ const activitySchema = z.object({
   costPerPerson: z.number(),
   durationHours: z.number(),
   description: z.string(),
+  linkType: z.enum(["venue", "experience", "event"]),
+  bookingRequired: z.boolean(),
+  website: z.string().nullable(),
 });
+
+/** Never show an AI-guessed URL unless it actually loads. */
+async function reachable(url: string | null): Promise<string | null> {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 4000);
+    try {
+      const res = await fetch(u.toString(), { method: "GET", redirect: "follow", signal: ctrl.signal, headers: { "User-Agent": "Mozilla/5.0 Tripful link check" } });
+      res.body?.cancel().catch(() => {});
+      return res.ok ? u.toString() : null;
+    } finally {
+      clearTimeout(t);
+    }
+  } catch {
+    return null;
+  }
+}
+async function verifySites<T extends { website: string | null }>(list: T[]): Promise<T[]> {
+  return Promise.all(list.map(async (a) => ({ ...a, website: await reachable(a.website) })));
+}
 
 const schema = z.object({
   stays: z.array(
@@ -71,7 +97,10 @@ function interestRule(input: TripInput) {
     : `Set "interest" to a short category label like Food, Nightlife, Outdoors, Sports, Chill or Experience.`;
 }
 
-const ACTIVITY_RULE = `costPerPerson is a USD estimate (0 if free). durationHours is a realistic estimate of how long it takes (e.g. 1.5).`;
+const ACTIVITY_RULE = `costPerPerson is a USD estimate (0 if free). durationHours is a realistic estimate of how long it takes (e.g. 1.5).
+linkType: "venue" for restaurants, bars and other fixed places; "event" for concerts, games and dated events; "experience" for tours, classes, private chefs and other bookable services.
+bookingRequired: true when reservations or tickets are typically needed ahead of time.
+website: the official homepage only if you are certain it exists (e.g. https://franklinbbq.com); otherwise null. Never guess or invent URLs.`;
 
 async function run<T extends z.ZodTypeAny>(schemaT: T, prompt: string): Promise<z.infer<T>> {
   const result = streamText({
@@ -127,7 +156,20 @@ ${opts.like?.interest ? `Set "interest" to "${opts.like.interest}".` : interestR
 ${ACTIVITY_RULE} Keep description to one or two short sentences.`;
   const parsed = await run(z.object({ activities: z.array(activitySchema) }), prompt);
   const stamp = Date.now().toString(36);
-  return parsed.activities.map((a, i) => ({ ...a, id: `a${stamp}${i}` }));
+  return (await verifySites(parsed.activities)).map((a, i) => ({ ...a, id: `a${stamp}${i}` }));
+}
+
+export async function generateSpecialRequest(input: TripInput, request: string, exclude: string[]): Promise<Activity[]> {
+  const prompt = `${tripContext(input)}
+
+The group has a special request: "${request}"
+Return 3 or 4 real options (venues, providers or services in ${input.destination}) that match this request as closely as possible, including any budget, day or cuisine mentioned.
+Do not repeat any of these: ${exclude.join("; ") || "none"}.
+Set "interest" to "Special requests".
+${ACTIVITY_RULE} Keep description to one or two short sentences and mention how it fits the request.`;
+  const parsed = await run(z.object({ activities: z.array(activitySchema) }), prompt);
+  const stamp = Date.now().toString(36);
+  return (await verifySites(parsed.activities.slice(0, 4))).map((a, i) => ({ ...a, interest: "Special requests", id: `r${stamp}${i}` }));
 }
 
 export async function generateSuggestions(input: TripInput): Promise<Suggestions> {
@@ -151,6 +193,6 @@ Keep whyItFits and description to one or two short, punchy sentences. All prices
   const parsed = await run(schema, prompt);
   return {
     stays: parsed.stays.filter((s) => (s.type === "airbnb" ? wantA : wantH)).map((s, i) => ({ ...s, id: `s${i}` })),
-    activities: parsed.activities.map((a, i) => ({ ...a, id: `a${i}` })),
+    activities: (await verifySites(parsed.activities)).map((a, i) => ({ ...a, id: `a${i}` })),
   };
 }

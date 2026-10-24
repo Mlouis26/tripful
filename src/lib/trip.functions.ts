@@ -36,6 +36,17 @@ export const moreActivities = createServerFn({ method: "POST" })
     }
   });
 
+export const specialRequest = createServerFn({ method: "POST" })
+  .validator((d) => z.object({ input: inputSchema, request: z.string().trim().min(3).max(500), exclude: z.array(z.string().max(200)).max(100) }).parse(d))
+  .handler(async ({ data }) => {
+    const { generateSpecialRequest, AiError } = await import("./ai.server");
+    try {
+      return { ok: true as const, activities: await generateSpecialRequest(data.input, data.request, data.exclude) };
+    } catch (e) {
+      return { ok: false as const, error: e instanceof AiError ? e.message : "Something went wrong." };
+    }
+  });
+
 export const generateTrip = createServerFn({ method: "POST" })
   .validator((d) => inputSchema.parse(d))
   .handler(async ({ data }) => {

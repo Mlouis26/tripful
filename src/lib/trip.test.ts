@@ -71,3 +71,43 @@ describe("itinerary", () => {
     expect(OVERLOAD_HOURS).toBe(4);
   });
 });
+
+import { activityLinks } from "./trip";
+import { withGroupActivities, withoutGroupActivities } from "./group";
+describe("activity links", () => {
+  const input = { destination: "Austin, TX", checkIn: "2026-11-01", checkOut: "2026-11-03" };
+  it("restaurants open a Google Maps search", () => {
+    expect(activityLinks({ name: "Franklin BBQ", category: "Food", linkType: "venue" }, input)[0]!.href).toBe(
+      "https://www.google.com/maps/search/?api=1&query=Franklin%20BBQ%20Austin%2C%20TX",
+    );
+  });
+  it("events search with the trip dates", () => {
+    expect(activityLinks({ name: "ACL Live", category: "Music", linkType: "event" }, input)[0]!.href).toContain(encodeURIComponent("2026-11-01 to 2026-11-03"));
+  });
+  it("experiences add a Tripadvisor backup", () => {
+    expect(activityLinks({ name: "Private chef", category: "Experience", linkType: "experience" }, input).map((l) => l.label)).toEqual(["View details", "Tripadvisor"]);
+  });
+  it("an official site goes first with search as More reviews", () => {
+    const l = activityLinks({ name: "Franklin BBQ", category: "Food", linkType: "venue", website: "https://franklinbbq.com" }, input);
+    expect(l.map((x) => [x.label, x.icon])).toEqual([["View details", "web"], ["More reviews", "map"]]);
+  });
+  it("ignores links that aren't web URLs", () => {
+    expect(activityLinks({ name: "X", category: "Food", website: "javascript:alert(1)" }, input)[0]!.icon).toBe("map");
+  });
+});
+
+describe("group-suggested activities", () => {
+  const base = {
+    input: { destination: "Austin, TX", checkIn: "2026-11-01", checkOut: "2026-11-03", people: 4, vibe: "" },
+    suggestions: { stays: [], activities: [] }, selectedStayId: null, selectedActivityIds: [], extras: { foodPerPersonPerDay: 0, drinksPerPersonPerDay: 0, transportPerPerson: 0 }, groomFree: false,
+  };
+  const sub = { id: "11111111-1111-1111-1111-111111111111", memberId: "m", suggestedBy: "Ana", name: "Hibachi", category: "Food", costPerPerson: 80, link: null, notes: "" };
+  it("costs count only once placed on the itinerary", () => {
+    const s = withGroupActivities(base, [sub]);
+    expect(calcTotals(s).activities).toBe(0);
+    expect(calcTotals({ ...s, itinerary: { "0:evening": [`u:${sub.id}`] } }).activities).toBe(320);
+  });
+  it("are stripped before the trip snapshot is saved", () => {
+    expect(withoutGroupActivities(withGroupActivities(base, [sub])).suggestions.activities).toEqual([]);
+  });
+});

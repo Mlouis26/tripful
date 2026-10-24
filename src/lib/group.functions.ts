@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { TripState } from "./trip";
 import type { PaymentMethod, PaymentRow, PaymentSettings } from "./payments";
-import type { Choice, GroupView, MemberView, PollKind, PollView } from "./group";
+import type { Choice, GroupActivityView, GroupView, MemberView, PollKind, PollView } from "./group";
 
 // No accounts: each guest gets a random token kept in their browser; only its hash is stored.
 // All tables are server-only; every write checks the token here.
@@ -61,12 +61,13 @@ export const getGroup = createServerFn({ method: "POST" })
   .validator((d) => z.object({ groupId: z.string().uuid(), memberId: z.string().uuid().optional(), token: z.string().max(100).optional() }).parse(d))
   .handler(async ({ data }): Promise<GroupView | null> => {
     const db = await admin();
-    const { data: g } = await db.from("trip_groups").select("id, trip, payment_settings").eq("id", data.groupId).maybeSingle();
+    const { data: g } = await db.from("trip_groups").select("id, trip, payment_settings, auto_vote_activities").eq("id", data.groupId).maybeSingle();
     if (!g) return null;
-    const [{ data: ms }, { data: ps }, { data: pays }] = await Promise.all([
+    const [{ data: ms }, { data: ps }, { data: pays }, { data: acts }] = await Promise.all([
       db.from("group_members").select("id, name, is_organizer, token_hash, origin").eq("group_id", g.id).order("joined_at"),
       db.from("poll_items").select("*").eq("group_id", g.id).order("created_at"),
       db.from("payments").select("*").eq("group_id", g.id).order("received_at"),
+      db.from("group_activities").select("*").eq("group_id", g.id).order("created_at"),
     ]);
     const pollIds = (ps ?? []).map((p) => p.id);
     const { data: vs } = pollIds.length
@@ -102,6 +103,11 @@ export const getGroup = createServerFn({ method: "POST" })
       paymentSettings: (g.payment_settings ?? {}) as PaymentSettings,
       payments: meRow?.is_organizer ? allPays : allPays.filter((p) => p.memberId === meId),
       collected: allPays.reduce((s, p) => s + p.amount, 0),
+      autoVoteActivities: g.auto_vote_activities,
+      activities: (acts ?? []).map((a): GroupActivityView => ({
+        id: a.id, memberId: a.member_id, suggestedBy: members.find((m) => m.id === a.member_id)?.name ?? "Guest",
+        name: a.name, category: a.category, costPerPerson: a.cost_per_person == null ? null : Number(a.cost_per_person), link: a.link, notes: a.notes,
+      })),
     };
   });
 
@@ -219,5 +225,73 @@ export const deletePayment = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const db = await verify(data, true);
     await db.from("payments").delete().eq("id", data.paymentId).eq("group_id", data.groupId);
+    return { ok: true };
+  });
+
+// ---- Guest-submitted activities: anyone in the group adds; author or organizer edits/removes ----
+
+const activityFields = z.object({
+  name: z.string().trim().min(1).max(120),
+  category: z.string().trim().min(1).max(40),
+  costPerPerson: z.number().min(0).max(100000).nullable(),
+  link: z.string().trim().max(500).url().refine((u) => /^https?:\/\//i.test(u), "Use a web link").nullable(),
+  notes: z.string().trim().max(500),
+});
+
+async function canEditActivity(db: Awaited<ReturnType<typeof admin>>, c: Creds, activityId: string) {
+  const [{ data: a }, { data: me }] = await Promise.all([
+    db.from("group_activities").select("id, member_id").eq("id", activityId).eq("group_id", c.groupId).maybeSingle(),
+    db.from("group_members").select("is_organizer").eq("id", c.memberId).maybeSingle(),
+  ]);
+  if (!a) throw new Error("Activity not found.");
+  if (a.member_id !== c.memberId && !me?.is_organizer) throw new Error("You can only change your own suggestions.");
+}
+
+export const addGroupActivity = createServerFn({ method: "POST" })
+  .validator((d) => creds.merge(activityFields).parse(d))
+  .handler(async ({ data }) => {
+    const db = await verify(data);
+    const { count } = await db.from("group_activities").select("id", { count: "exact", head: true }).eq("group_id", data.groupId);
+    if ((count ?? 0) >= 100) throw new Error("This trip already has lots of suggestions.");
+    const { data: row, error } = await db.from("group_activities").insert({
+      group_id: data.groupId, member_id: data.memberId, name: data.name, category: data.category,
+      cost_per_person: data.costPerPerson, link: data.link, notes: data.notes,
+    }).select("id").single();
+    if (error) throw new Error("Couldn't add the activity.");
+    const { data: g } = await db.from("trip_groups").select("auto_vote_activities").eq("id", data.groupId).single();
+    if (g?.auto_vote_activities) {
+      await db.from("poll_items").upsert({ group_id: data.groupId, kind: "activity", ref_id: `u:${row.id}`, label: data.name }, { onConflict: "group_id,kind,ref_id", ignoreDuplicates: true });
+    }
+    return { ok: true, voted: !!g?.auto_vote_activities };
+  });
+
+export const updateGroupActivity = createServerFn({ method: "POST" })
+  .validator((d) => creds.merge(activityFields).extend({ activityId: z.string().uuid() }).parse(d))
+  .handler(async ({ data }) => {
+    const db = await verify(data);
+    await canEditActivity(db, data, data.activityId);
+    const { error } = await db.from("group_activities").update({
+      name: data.name, category: data.category, cost_per_person: data.costPerPerson, link: data.link, notes: data.notes, updated_at: new Date().toISOString(),
+    }).eq("id", data.activityId);
+    if (error) throw new Error("Couldn't save the activity.");
+    await db.from("poll_items").update({ label: data.name }).eq("group_id", data.groupId).eq("kind", "activity").eq("ref_id", `u:${data.activityId}`);
+    return { ok: true };
+  });
+
+export const deleteGroupActivity = createServerFn({ method: "POST" })
+  .validator((d) => creds.extend({ activityId: z.string().uuid() }).parse(d))
+  .handler(async ({ data }) => {
+    const db = await verify(data);
+    await canEditActivity(db, data, data.activityId);
+    await db.from("poll_items").delete().eq("group_id", data.groupId).eq("kind", "activity").eq("ref_id", `u:${data.activityId}`);
+    await db.from("group_activities").delete().eq("id", data.activityId);
+    return { ok: true };
+  });
+
+export const setAutoVoteActivities = createServerFn({ method: "POST" })
+  .validator((d) => creds.extend({ on: z.boolean() }).parse(d))
+  .handler(async ({ data }) => {
+    const db = await verify(data, true);
+    await db.from("trip_groups").update({ auto_vote_activities: data.on }).eq("id", data.groupId);
     return { ok: true };
   });
