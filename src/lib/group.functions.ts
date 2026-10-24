@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { TripState } from "./trip";
+import type { PaymentMethod, PaymentRow, PaymentSettings } from "./payments";
 import type { Choice, GroupView, MemberView, PollKind, PollView } from "./group";
 
 // No accounts: each guest gets a random token kept in their browser; only its hash is stored.
@@ -60,11 +61,12 @@ export const getGroup = createServerFn({ method: "POST" })
   .validator((d) => z.object({ groupId: z.string().uuid(), memberId: z.string().uuid().optional(), token: z.string().max(100).optional() }).parse(d))
   .handler(async ({ data }): Promise<GroupView | null> => {
     const db = await admin();
-    const { data: g } = await db.from("trip_groups").select("id, trip").eq("id", data.groupId).maybeSingle();
+    const { data: g } = await db.from("trip_groups").select("id, trip, payment_settings").eq("id", data.groupId).maybeSingle();
     if (!g) return null;
-    const [{ data: ms }, { data: ps }] = await Promise.all([
-      db.from("group_members").select("id, name, is_organizer, token_hash").eq("group_id", g.id).order("joined_at"),
+    const [{ data: ms }, { data: ps }, { data: pays }] = await Promise.all([
+      db.from("group_members").select("id, name, is_organizer, token_hash, origin").eq("group_id", g.id).order("joined_at"),
       db.from("poll_items").select("*").eq("group_id", g.id).order("created_at"),
+      db.from("payments").select("*").eq("group_id", g.id).order("received_at"),
     ]);
     const pollIds = (ps ?? []).map((p) => p.id);
     const { data: vs } = pollIds.length
@@ -76,7 +78,7 @@ export const getGroup = createServerFn({ method: "POST" })
       if (m && m.token_hash === (await hash(data.token))) meId = m.id;
     }
     const members: MemberView[] = (ms ?? []).map((m) => ({
-      id: m.id, name: m.name, isOrganizer: m.is_organizer,
+      id: m.id, name: m.name, isOrganizer: m.is_organizer, origin: m.origin,
       votedPollIds: (vs ?? []).filter((v) => v.member_id === m.id).map((v) => v.poll_item_id),
     }));
     const polls: PollView[] = (ps ?? []).map((p) => {
@@ -90,7 +92,17 @@ export const getGroup = createServerFn({ method: "POST" })
         myChoice: (mine.find((v) => v.member_id === meId)?.choice as Choice | undefined) ?? null,
       };
     });
-    return { id: g.id, trip: g.trip as unknown as TripState, me: members.find((m) => m.id === meId) ?? null, members, polls };
+    const meRow = (ms ?? []).find((m) => m.id === meId);
+    const allPays: PaymentRow[] = (pays ?? []).map((p) => ({
+      id: p.id, memberId: p.member_id, amount: Number(p.amount), method: p.method as PaymentMethod, note: p.note,
+      owedAtRecord: Number(p.owed_at_record), receivedAt: p.received_at,
+    }));
+    return {
+      id: g.id, trip: g.trip as unknown as TripState, me: members.find((m) => m.id === meId) ?? null, members, polls,
+      paymentSettings: (g.payment_settings ?? {}) as PaymentSettings,
+      payments: meRow?.is_organizer ? allPays : allPays.filter((p) => p.memberId === meId),
+      collected: allPays.reduce((s, p) => s + p.amount, 0),
+    };
   });
 
 export const addPoll = createServerFn({ method: "POST" })
@@ -138,5 +150,74 @@ export const castVote = createServerFn({ method: "POST" })
     if (p.deadline && Date.parse(p.deadline) <= Date.now()) throw new Error("Voting has closed.");
     const { error } = await db.from("poll_votes").upsert({ poll_item_id: data.pollId, member_id: data.memberId, choice: data.choice, updated_at: new Date().toISOString() });
     if (error) throw new Error("Couldn't save your vote.");
+    return { ok: true };
+  });
+
+// ---- Organizer-only: trip edits, payment settings, recording payments ----
+
+export const updateGroupTrip = createServerFn({ method: "POST" })
+  .validator((d) => creds.extend({ trip: z.record(z.string(), z.unknown()) }).parse(d))
+  .handler(async ({ data }) => {
+    if (JSON.stringify(data.trip).length > 200000) throw new Error("Trip is too large.");
+    const db = await verify(data, true);
+    const { error } = await db.from("trip_groups").update({ trip: data.trip as never }).eq("id", data.groupId);
+    if (error) throw new Error("Couldn't save the trip.");
+    return { ok: true };
+  });
+
+const handle = z.string().trim().max(60).optional();
+export const savePaymentSettings = createServerFn({ method: "POST" })
+  .validator((d) =>
+    creds.extend({
+      settings: z.object({
+        flightSplit: z.enum(["even", "own"]).optional(),
+        fares: z.record(z.string().max(100), z.number().min(0).max(100000)).optional(),
+        milestones: z.array(z.object({ id: z.string().max(40), label: z.string().trim().min(1).max(60), percent: z.number().min(0).max(100), dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) })).max(10).optional(),
+        honoreeId: z.string().uuid().nullable().optional(),
+        venmo: handle, cashapp: handle, zelle: handle,
+      }),
+    }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const db = await verify(data, true);
+    const { error } = await db.from("trip_groups").update({ payment_settings: data.settings as never }).eq("id", data.groupId);
+    if (error) throw new Error("Couldn't save payment settings.");
+    return { ok: true };
+  });
+
+export const setMemberOrigin = createServerFn({ method: "POST" })
+  .validator((d) => creds.extend({ targetId: z.string().uuid(), origin: z.string().max(100).nullable() }).parse(d))
+  .handler(async ({ data }) => {
+    const db = await verify(data, true);
+    await db.from("group_members").update({ origin: data.origin }).eq("id", data.targetId).eq("group_id", data.groupId);
+    return { ok: true };
+  });
+
+export const recordPayment = createServerFn({ method: "POST" })
+  .validator((d) =>
+    creds.extend({
+      targetId: z.string().uuid(),
+      amount: z.number().positive().max(1000000),
+      method: z.enum(["venmo", "zelle", "cashapp", "cash", "other"]),
+      note: z.string().trim().max(200).default(""),
+      owedAtRecord: z.number().min(0).max(10000000),
+    }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const db = await verify(data, true);
+    const { data: m } = await db.from("group_members").select("id").eq("id", data.targetId).eq("group_id", data.groupId).maybeSingle();
+    if (!m) throw new Error("Guest not found.");
+    const { error } = await db.from("payments").insert({
+      group_id: data.groupId, member_id: data.targetId, amount: data.amount, method: data.method, note: data.note, owed_at_record: data.owedAtRecord,
+    });
+    if (error) throw new Error("Couldn't record the payment.");
+    return { ok: true };
+  });
+
+export const deletePayment = createServerFn({ method: "POST" })
+  .validator((d) => creds.extend({ paymentId: z.string().uuid() }).parse(d))
+  .handler(async ({ data }) => {
+    const db = await verify(data, true);
+    await db.from("payments").delete().eq("id", data.paymentId).eq("group_id", data.groupId);
     return { ok: true };
   });

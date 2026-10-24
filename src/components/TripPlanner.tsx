@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
 import { BedDouble, Building2, CalendarDays, Check, Clock, ExternalLink, Loader2, RefreshCw, Share2, Sparkles, Users, Moon, Crown, Plane, Vote } from "lucide-react";
@@ -32,8 +32,26 @@ function VoteButton({ vote, kind, refId, label }: { vote?: VoteHooks | undefined
   );
 }
 
-export function TripPlanner({ initial, onReset, vote }: { initial: TripState; onReset?: () => void; vote?: VoteHooks }) {
-  const [state, setState] = useState<TripState>(initial);
+export function TripPlanner({ initial, onReset, vote, readOnly, onChange }: {
+  initial: TripState; onReset?: () => void; vote?: VoteHooks;
+  /** Guests in a group see the plan but can't change it. */
+  readOnly?: boolean;
+  onChange?: (s: TripState) => void;
+}) {
+  const [state, setRaw] = useState<TripState>(initial);
+  const setState: typeof setRaw = (v) => {
+    if (readOnly) {
+      toast.message("Only the organizer can change the plan.");
+      return;
+    }
+    setRaw(v);
+  };
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    onChange?.(state);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
   const [saving, setSaving] = useState(false);
   const save = useServerFn(saveTrip);
   const more = useServerFn(moreActivities);
