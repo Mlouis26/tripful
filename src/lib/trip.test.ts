@@ -1,5 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { calcTotals, nightsBetween, tripTypeLabel, type TripState } from "./trip";
+import { calcTotals, flightFormDates, nightsBetween, tripTypeLabel, type TripState } from "./trip";
+
+describe("home flight dates", () => {
+  const trip = { checkIn: "2026-12-10", checkOut: "2026-12-13" };
+  it("enables dates only after at least one departure city is entered", () => {
+    expect(flightFormDates([{ city: " " }, { city: "" }], trip, null, null).enabled).toBe(false);
+    expect(flightFormDates([{ city: "" }, { city: "Atlanta" }], trip, null, null).enabled).toBe(true);
+  });
+  it("prefills departure from check-in and return from check-out", () => {
+    expect(flightFormDates([{ city: "Atlanta" }], trip, null, null)).toMatchObject({ depart: "2026-12-10", ret: "2026-12-13" });
+  });
+  it("updates unedited dates when the trip dates change", () => {
+    expect(flightFormDates([{ city: "Atlanta" }], { checkIn: "2026-12-11", checkOut: "2026-12-14" }, null, null)).toMatchObject({ depart: "2026-12-11", ret: "2026-12-14" });
+  });
+  it("preserves each manually edited date while the other still follows the trip", () => {
+    const changed = { checkIn: "2026-12-11", checkOut: "2026-12-14" };
+    expect(flightFormDates([{ city: "Atlanta" }], changed, "2026-12-09", null)).toMatchObject({ depart: "2026-12-09", ret: "2026-12-14" });
+    expect(flightFormDates([{ city: "Atlanta" }], changed, null, "2026-12-15")).toMatchObject({ depart: "2026-12-11", ret: "2026-12-15" });
+  });
+  it("rejects a return before departure but permits same-day flights", () => {
+    expect(flightFormDates([{ city: "Atlanta" }], trip, "2026-12-10", "2026-12-09").error).not.toBeNull();
+    expect(flightFormDates([{ city: "Atlanta" }], trip, "2026-12-10", "2026-12-10").error).toBeNull();
+  });
+  it("does not validate hidden flight dates after all cities are removed", () => {
+    expect(flightFormDates([{ city: "" }], trip, "2026-12-10", "2026-12-09").error).toBeNull();
+  });
+});
 
 const base: TripState = {
   input: { destination: "Austin, TX", checkIn: "2026-11-06", checkOut: "2026-11-09", people: 5, vibe: "" },

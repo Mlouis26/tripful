@@ -74,6 +74,22 @@ export function tripTypeLabel(t?: TripType | undefined): string {
 
 export type Origin = { city: string; travelers: number };
 
+/** Home-form flight dates follow the trip until each field is manually edited. */
+export function flightFormDates(
+  origins: ReadonlyArray<{ city: string }>,
+  trip: Pick<TripInput, "checkIn" | "checkOut">,
+  departure: string | null,
+  returnFlight: string | null,
+) {
+  const enabled = origins.some((origin) => origin.city.trim().length > 0);
+  const depart = departure ?? trip.checkIn;
+  const ret = returnFlight ?? trip.checkOut;
+  const error = enabled && depart && ret && ret < depart
+    ? "Your return flight is before departure. Choose the same day or a later date."
+    : null;
+  return { enabled, depart, ret, error };
+}
+
 export type Stay = {
   id: string;
   type: "airbnb" | "hotel";

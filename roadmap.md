@@ -3,6 +3,11 @@
 ## Next
 - (nothing pending)
 
+## Done (home flight inputs)
+- [x] Hide dates until a city is entered; default to trip dates and sync only unedited fields
+- [x] Gentle return-before-departure warning; preserve multiple cities and traveler counts
+- [x] Add regression tests for visibility, defaults, manual edits, and date order
+
 ## Done (activities upgrade)
 - [x] View details links (Maps / Google / Tripadvisor, verified official sites first + More reviews), link icons, Estimate label, Booking required tag
 - [x] Add your own activity (all guests), Suggested by the group section, auto-add to vote with organizer toggle, edit/delete own (organizer any), costs flow once planned/locked

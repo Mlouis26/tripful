@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { TripPlanner } from "@/components/TripPlanner";
 import { generateTrip } from "@/lib/trip.functions";
-import { defaultExtras, interestOptions, lodgingOptions, tripTypes, type Lodging, type TripInput, type TripState, type TripType } from "@/lib/trip";
+import { defaultExtras, flightFormDates, interestOptions, lodgingOptions, tripTypes, type Lodging, type TripInput, type TripState, type TripType } from "@/lib/trip";
 import { clearTripSnapshot, loadTripSnapshot } from "@/lib/trip-store";
 import { cn } from "@/lib/utils";
 
@@ -60,8 +60,7 @@ function Index() {
   // null = follow trip check-in / check-out
   const [departDate, setDepartDate] = useState<string | null>(null);
   const [returnDate, setReturnDate] = useState<string | null>(null);
-  const depart = departDate ?? form.checkIn;
-  const ret = returnDate ?? form.checkOut;
+  const { enabled: hasFlights, depart, ret, error: flightDateError } = flightFormDates(origins, form, departDate, returnDate);
   const setOrigin = (i: number, k: "city" | "travelers", v: string) =>
     setOrigins((os) => os.map((o, j) => (j === i ? { ...o, [k]: v } : o)));
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
@@ -71,7 +70,10 @@ function Index() {
     e.preventDefault();
     setError(null);
     if (form.checkOut <= form.checkIn) return setError("Check-out must be after check-in.");
-    if (ret < depart) return setError("Return flight must be after the departure flight.");
+    if (flightDateError) {
+      setPersonalizeOpen(true);
+      return setError(flightDateError);
+    }
     const cleanOrigins = origins
       .filter((o) => o.city.trim())
       .map((o) => ({ city: o.city.trim(), travelers: Math.max(1, Math.floor(Number(o.travelers) || 1)) }));
@@ -180,10 +182,16 @@ function Index() {
                 <Button type="button" variant="ghost" size="sm" className="rounded-full" onClick={() => setOrigins((os) => [...os, { city: "", travelers: "" }])}>
                   <Plus className="size-4" />Add another city
                 </Button>
-                <div className="grid grid-cols-2 gap-3">
-                  <Field label="Departure flight"><Input type="date" value={depart} onChange={(e) => setDepartDate(e.target.value)} /></Field>
-                  <Field label="Return flight"><Input type="date" value={ret} onChange={(e) => setReturnDate(e.target.value)} /></Field>
-                </div>
+                {hasFlights && (
+                  <div className="space-y-2">
+                    <p id="flight-date-defaults" className="text-xs text-muted-foreground">Defaults to your trip dates.</p>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label="Departure flight"><Input type="date" value={depart} required aria-describedby="flight-date-defaults" onChange={(e) => setDepartDate(e.target.value || null)} /></Field>
+                      <Field label="Return flight"><Input type="date" value={ret} required aria-invalid={Boolean(flightDateError)} aria-describedby={flightDateError ? "flight-date-defaults flight-date-error" : "flight-date-defaults"} onChange={(e) => setReturnDate(e.target.value || null)} /></Field>
+                    </div>
+                    {flightDateError && <p id="flight-date-error" role="alert" className="text-sm text-destructive">{flightDateError}</p>}
+                  </div>
+                )}
               </div>
               <div>
                 <span className="mb-1 block text-sm font-semibold">Lodging type</span>
