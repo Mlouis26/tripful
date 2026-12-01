@@ -2,8 +2,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
-import { Crown, Heart, Loader2, Plane, Plus, Sparkles, Users, X } from "lucide-react";
+import { ChevronDown, Crown, Heart, Loader2, Plane, Plus, Sparkles, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { TripPlanner } from "@/components/TripPlanner";
@@ -46,6 +47,7 @@ function Index() {
     const b = new Date(a.getTime() + 3 * 86400000);
     return { destination: "Austin, TX", checkIn: iso(a), checkOut: iso(b), people: "8", vibe: "", budget: "", tripType: "group", lodging: "both" };
   });
+  const [personalizeOpen, setPersonalizeOpen] = useState(false);
   const [interests, setInterests] = useState<string[]>([]);
   const [customInterest, setCustomInterest] = useState("");
   const toggleInterest = (i: string) => setInterests((xs) => (xs.includes(i) ? xs.filter((x) => x !== i) : [...xs, i]));
@@ -141,73 +143,91 @@ function Index() {
             <Field label="Check-in"><Input type="date" value={form.checkIn} onChange={set("checkIn")} required /></Field>
             <Field label="Check-out"><Input type="date" value={form.checkOut} onChange={set("checkOut")} required /></Field>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="People"><Input type="number" min={1} max={60} value={form.people} onChange={set("people")} required /></Field>
-            <Field label="Budget / person (optional)">
-              <Input type="number" min={0} placeholder="$" value={form.budget} onChange={set("budget")} />
-            </Field>
-          </div>
-          <div className="space-y-2 rounded-2xl bg-muted/50 p-3">
-            <span className="flex items-center gap-1.5 text-sm font-semibold"><Plane className="size-4" />Flying from</span>
-            {origins.map((o, i) => (
-              <div key={i} className="flex gap-2">
-                <Input aria-label="Departure city or airport" placeholder="City or airport (e.g. ATL)" maxLength={80} value={o.city} onChange={(e) => setOrigin(i, "city", e.target.value)} />
-                <Input aria-label="Travelers" type="number" min={1} max={60} placeholder="# ppl" className="w-24 shrink-0" value={o.travelers} onChange={(e) => setOrigin(i, "travelers", e.target.value)} />
-                {origins.length > 1 && (
-                  <Button type="button" variant="ghost" size="icon" aria-label="Remove city" onClick={() => setOrigins((os) => os.filter((_, j) => j !== i))}><X className="size-4" /></Button>
-                )}
-              </div>
-            ))}
-            <Button type="button" variant="ghost" size="sm" className="rounded-full" onClick={() => setOrigins((os) => [...os, { city: "", travelers: "" }])}>
-              <Plus className="size-4" />Add another city
-            </Button>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Departure flight"><Input type="date" value={depart} onChange={(e) => setDepartDate(e.target.value)} /></Field>
-              <Field label="Return flight"><Input type="date" value={ret} onChange={(e) => setReturnDate(e.target.value)} /></Field>
-            </div>
-          </div>
-          <div>
-            <span className="mb-1 block text-sm font-semibold">Lodging type</span>
-            <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Lodging type">
-              {lodgingOptions.map((l) => {
-                const on = form.lodging === l.id;
-                return (
-                  <button key={l.id} type="button" role="radio" aria-checked={on} onClick={() => setForm((f) => ({ ...f, lodging: l.id }))}
-                    className={cn("rounded-2xl border-2 px-2 py-2 text-sm font-semibold transition", on ? "border-primary bg-secondary/60" : "border-border bg-muted/40 hover:border-ring")}>
-                    {l.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <div>
-            <span className="mb-1 block text-sm font-semibold">Interests</span>
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Interests">
-              {[...interestOptions, ...interests.filter((i) => !interestOptions.includes(i))].map((i) => {
-                const on = interests.includes(i);
-                return (
-                  <button key={i} type="button" aria-pressed={on} onClick={() => toggleInterest(i)}
-                    className={cn("rounded-full border px-3 py-1 text-sm font-medium transition", on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-muted/40 hover:border-ring")}>
-                    {i}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="mt-2 flex gap-2">
-              <Input aria-label="Custom interest" placeholder="Add your own (e.g. wine tasting)" maxLength={40} value={customInterest}
-                onChange={(e) => setCustomInterest(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addCustom(); } }} />
-              <Button type="button" variant="outline" onClick={addCustom} disabled={!customInterest.trim()}><Plus className="size-4" />Add</Button>
-            </div>
-          </div>
-          <Field label="The vibe">
-            <Textarea rows={3} maxLength={500} placeholder="chill, BBQ, live music, some nightlife" value={form.vibe} onChange={set("vibe")} />
-          </Field>
+          <Field label="People"><Input type="number" min={1} max={60} value={form.people} onChange={set("people")} required /></Field>
           {error && <p className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
           <Button type="submit" variant="hero" size="lg" className="h-12 w-full text-base" disabled={loading}>
             {loading ? <><Loader2 className="size-5 animate-spin" />Planning your trip…</> : <>Plan the trip <Sparkles className="size-5" /></>}
           </Button>
           {loading && <p className="text-center text-xs text-muted-foreground">This usually takes 20–40 seconds.</p>}
+
+          <Collapsible
+            open={personalizeOpen}
+            onOpenChange={setPersonalizeOpen}
+            className="border-t border-border pt-4"
+          >
+            <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <span>
+                <span className="block text-sm font-semibold">Personalize your trip</span>
+                <span className="block text-xs text-muted-foreground">Optional: better results with more detail.</span>
+              </span>
+              <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", personalizeOpen && "rotate-180")} />
+            </CollapsibleTrigger>
+            <CollapsibleContent className="mt-4 space-y-4 overflow-hidden">
+              <Field label="Budget / person (optional)">
+                <Input type="number" min={0} placeholder="$" value={form.budget} onChange={set("budget")} />
+              </Field>
+              <div className="space-y-2 rounded-2xl bg-muted/50 p-3">
+                <span className="flex items-center gap-1.5 text-sm font-semibold"><Plane className="size-4" />Flying from</span>
+                {origins.map((o, i) => (
+                  <div key={i} className="flex gap-2">
+                    <Input aria-label="Departure city or airport" placeholder="City or airport (e.g. ATL)" maxLength={80} value={o.city} onChange={(e) => setOrigin(i, "city", e.target.value)} />
+                    <Input aria-label="Travelers" type="number" min={1} max={60} placeholder="# ppl" className="w-24 shrink-0" value={o.travelers} onChange={(e) => setOrigin(i, "travelers", e.target.value)} />
+                    {origins.length > 1 && (
+                      <Button type="button" variant="ghost" size="icon" aria-label="Remove city" onClick={() => setOrigins((os) => os.filter((_, j) => j !== i))}><X className="size-4" /></Button>
+                    )}
+                  </div>
+                ))}
+                <Button type="button" variant="ghost" size="sm" className="rounded-full" onClick={() => setOrigins((os) => [...os, { city: "", travelers: "" }])}>
+                  <Plus className="size-4" />Add another city
+                </Button>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Departure flight"><Input type="date" value={depart} onChange={(e) => setDepartDate(e.target.value)} /></Field>
+                  <Field label="Return flight"><Input type="date" value={ret} onChange={(e) => setReturnDate(e.target.value)} /></Field>
+                </div>
+              </div>
+              <div>
+                <span className="mb-1 block text-sm font-semibold">Lodging type</span>
+                <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Lodging type">
+                  {lodgingOptions.map((l) => {
+                    const on = form.lodging === l.id;
+                    return (
+                      <button key={l.id} type="button" role="radio" aria-checked={on} onClick={() => setForm((f) => ({ ...f, lodging: l.id }))}
+                        className={cn("rounded-2xl border-2 px-2 py-2 text-sm font-semibold transition", on ? "border-primary bg-secondary/60" : "border-border bg-muted/40 hover:border-ring")}>
+                        {l.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div>
+                <span className="mb-1 block text-sm font-semibold">Interests</span>
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Interests">
+                  {[...interestOptions, ...interests.filter((i) => !interestOptions.includes(i))].map((i) => {
+                    const on = interests.includes(i);
+                    return (
+                      <button key={i} type="button" aria-pressed={on} onClick={() => toggleInterest(i)}
+                        className={cn("rounded-full border px-3 py-1 text-sm font-medium transition", on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-muted/40 hover:border-ring")}>
+                        {i}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-2 flex gap-2">
+                  <Input aria-label="Custom interest" placeholder="Add your own (e.g. wine tasting)" maxLength={40} value={customInterest}
+                    onChange={(e) => setCustomInterest(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addCustom(); } }} />
+                  <Button type="button" variant="outline" onClick={addCustom} disabled={!customInterest.trim()}><Plus className="size-4" />Add</Button>
+                </div>
+              </div>
+              <Field label="The vibe">
+                <Textarea rows={3} maxLength={500} placeholder="chill, BBQ, live music, some nightlife" value={form.vibe} onChange={set("vibe")} />
+              </Field>
+              <Button type="submit" variant="hero" size="lg" className="h-12 w-full text-base" disabled={loading}>
+                {loading ? <><Loader2 className="size-5 animate-spin" />Planning your trip…</> : <>Plan the trip <Sparkles className="size-5" /></>}
+              </Button>
+            </CollapsibleContent>
+          </Collapsible>
+
           <p className="text-center text-sm text-muted-foreground">
             Not sure where to start?{" "}
             <Link to="/assistant" className="font-semibold text-primary underline-offset-4 hover:underline">
