@@ -1,5 +1,4 @@
 import { createServerFn } from "@tanstack/react-start";
-import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { TripState } from "./trip";
 
@@ -58,25 +57,16 @@ export const generateTrip = createServerFn({ method: "POST" })
     }
   });
 
-function db() {
-  const key = process.env["SUPABASE_PUBLISHABLE_KEY"]!;
-  return createClient(process.env["SUPABASE_URL"]!, key, {
-    auth: { persistSession: false },
-    global: {
-      fetch: (input, init) => {
-        const h = new Headers(init?.headers);
-        if (key.startsWith("sb_") && h.get("Authorization") === `Bearer ${key}`) h.delete("Authorization");
-        h.set("apikey", key);
-        return fetch(input, { ...init, headers: h });
-      },
-    },
-  });
+// trips is server-only: links work by unguessable id, but nobody can list every trip.
+async function db() {
+  return (await import("@/integrations/supabase/client.server")).supabaseAdmin;
 }
 
 export const saveTrip = createServerFn({ method: "POST" })
   .validator((d: TripState) => d)
   .handler(async ({ data }) => {
-    const { data: row, error } = await db().from("trips").insert({ data: data as never }).select("id").single();
+    if (JSON.stringify(data).length >= 200000) throw new Error("Trip is too large.");
+    const { data: row, error } = await (await db()).from("trips").insert({ data: data as never }).select("id").single();
     if (error) throw new Error("Could not save trip");
     return { id: row.id as string };
   });
@@ -84,6 +74,6 @@ export const saveTrip = createServerFn({ method: "POST" })
 export const getTrip = createServerFn({ method: "GET" })
   .validator((d: { id: string }) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data }) => {
-    const { data: row } = await db().from("trips").select("data").eq("id", data.id).maybeSingle();
+    const { data: row } = await (await db()).from("trips").select("data").eq("id", data.id).maybeSingle();
     return (row?.data as TripState | undefined) ?? null;
   });
