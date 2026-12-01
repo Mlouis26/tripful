@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
-import { ChevronDown, Crown, Heart, Loader2, Plane, Plus, Sparkles, Users, X } from "lucide-react";
+import { CalendarDays, ChevronDown, Crown, Heart, Loader2, MapPin, Plane, Plus, Sparkles, Users, Vote, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
@@ -106,35 +106,49 @@ function Index() {
 
   return (
     <main className="min-h-screen">
-      <div className="mx-auto max-w-xl px-4 py-10 sm:py-16">
+      <div className="mx-auto max-w-xl px-4 py-6 sm:py-12">
         <p className="inline-flex items-center gap-1 rounded-full bg-secondary px-3 py-1 text-xs font-semibold uppercase tracking-widest text-secondary-foreground">
           <Sparkles className="size-3.5 text-primary" />AI trip planner
         </p>
-        <h1 className="mt-4 text-5xl font-extrabold leading-[0.95] sm:text-6xl">
+        <h1 className="mt-3 text-4xl font-extrabold leading-[1.05] tracking-normal sm:mt-4 sm:text-6xl">
           Plan the trip. <span className="text-sunset">Split the cost.</span>
         </h1>
-        <p className="mt-3 text-lg text-muted-foreground">Bachelor or bachelorette party, couples escape or friends' getaway — get stays, activities and what everyone owes.</p>
+        <p className="mt-3 text-base text-muted-foreground sm:text-lg">Stays, flights, activities, a day-by-day itinerary, and group voting, all in one place.</p>
+        <ul className="mt-4 grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-4 sm:gap-3">
+          {[
+            { icon: Plane, label: "Stays & flights" },
+            { icon: MapPin, label: "Activities you'll actually do" },
+            { icon: CalendarDays, label: "Drag-and-drop itinerary" },
+            { icon: Vote, label: "Group voting and cost split" },
+          ].map(({ icon: Icon, label }) => (
+            <li key={label} className="flex min-w-0 items-start gap-1.5 text-xs font-medium leading-4 text-muted-foreground">
+              <Icon aria-hidden="true" className="size-4 shrink-0 text-primary" />
+              <span>{label}</span>
+            </li>
+          ))}
+        </ul>
 
-        <form onSubmit={submit} className="mt-8 space-y-4 rounded-3xl bg-card p-5 shadow-card sm:p-6">
+        <form onSubmit={submit} className="mt-4 space-y-4 rounded-3xl bg-card p-4 shadow-card sm:mt-5 sm:p-6">
           <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Trip type">
             {tripTypes.map((t) => {
               const Icon = { bachelor: Crown, group: Users, couples: Heart }[t.id];
               const on = form.tripType === t.id;
               return (
-                <button
+                <Button
                   key={t.id}
                   type="button"
+                  variant="ghost"
                   role="radio"
                   aria-checked={on}
                   onClick={() => setForm((f) => ({ ...f, tripType: t.id }))}
                   className={cn(
-                    "flex flex-col items-center gap-1 rounded-2xl border-2 p-3 text-sm font-semibold transition",
+                    "h-auto min-w-0 flex-col items-center gap-1 whitespace-normal rounded-2xl border-2 px-2 py-2 text-xs font-semibold transition sm:p-3 sm:text-sm",
                     on ? "border-primary bg-secondary/60" : "border-border bg-muted/40 hover:border-ring",
                   )}
                 >
                   <Icon className={cn("size-5", on ? "text-primary" : "text-muted-foreground")} />
                   {t.label}
-                </button>
+                </Button>
               );
             })}
           </div>
