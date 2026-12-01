@@ -26,18 +26,41 @@ const activitySchema = z.object({
   website: z.string().nullable(),
 });
 
-/** Never show an AI-guessed URL unless it actually loads. */
+/** Only public web hosts by name: no IP literals, localhost or internal names. */
+function publicHost(u: URL): boolean {
+  if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+  if (u.username || u.password) return false;
+  if (u.port && u.port !== "80" && u.port !== "443") return false;
+  const h = u.hostname.toLowerCase().replace(/\.$/, "");
+  if (!h.includes(".") || h.startsWith("[") || h.includes(":")) return false;
+  if (/^[\d.]+$/.test(h) || /^0x/i.test(h)) return false;
+  if (/(^|\.)(localhost|local|internal|intranet|lan|home|corp|localdomain|arpa)$/.test(h)) return false;
+  return /^[a-z0-9.-]+$/.test(h);
+}
+
+/** Never show an AI-guessed URL unless it actually loads. Redirects are followed by hand so every hop is checked. */
 async function reachable(url: string | null): Promise<string | null> {
   if (!url) return null;
   try {
-    const u = new URL(url);
-    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    const original = new URL(url);
+    if (!publicHost(original)) return null;
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 4000);
     try {
-      const res = await fetch(u.toString(), { method: "GET", redirect: "follow", signal: ctrl.signal, headers: { "User-Agent": "Mozilla/5.0 Tripful link check" } });
-      res.body?.cancel().catch(() => {});
-      return res.ok ? u.toString() : null;
+      let u = original;
+      for (let hop = 0; hop < 4; hop++) {
+        const res = await fetch(u.toString(), { method: "GET", redirect: "manual", signal: ctrl.signal, headers: { "User-Agent": "Mozilla/5.0 Tripful link check" } });
+        res.body?.cancel().catch(() => {});
+        if (res.status >= 300 && res.status < 400) {
+          const loc = res.headers.get("location");
+          if (!loc) return null;
+          u = new URL(loc, u);
+          if (!publicHost(u)) return null;
+          continue;
+        }
+        return res.ok ? original.toString() : null;
+      }
+      return null;
     } finally {
       clearTimeout(t);
     }
