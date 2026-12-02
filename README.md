@@ -1,6 +1,6 @@
 # Tripful
 
-Build a web app called "Bach Trip Planner" that helps plan a bachelor trip.
+Build a web app called "Bach Trip Planner" that helps plan general group trips.
 
 INPUT FORM (home screen):
 
