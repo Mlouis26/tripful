@@ -1,58 +1,40 @@
-# Tripful
+# Tripful: Group Trip Planner
 
-Build a web app called "Bach Trip Planner" that helps plan general group trips.
+A web app that takes the chaos out of planning a trip with friends or family.
+Enter the basics once, compare options side by side, and see exactly what the
+trip costs per person. Built for any group trip: bachelor and bachelorette
+parties, family vacations, friend getaways, and more.
 
-INPUT FORM (home screen):
+**Live app:** https://tripful.lovable.app
 
-- Destination (default: Austin, TX)
+## Why I built it
+It started as a way to plan my brother's bachelor trip to Austin. Everyone was
+leaving from different cities, and keeping lodging, flights, and costs straight
+in a group chat didn't work. I expanded it into a planner for any group trip.
 
-- Check-in and check-out dates
+## Features
+- **Trip setup:** destination, dates, headcount, and the group's "vibe"
+- **Lodging options:** choose Airbnb, hotel, or both
+- **Multi-city flights:** compare flights and pricing from several departure cities
+- **Interest-based activities:** suggestions matched to what the group likes
+- **Daily itinerary:** drag-and-drop activities into each day
+- **Cost engine:** total trip cost with an automatic per-person split
+- **Save and share:** generate a link to send to the group
 
-- Number of people attending
+## Roadmap
+- [ ] Group polls and voting on activities and lodging
+- [ ] Payment tracker to see who has paid their share
+- [ ] Clickable links on activities (restaurants, private chefs, etc.)
+- [ ] Custom activities submitted by group members and voted on
 
-- Vibe description (free text, e.g. "chill, BBQ, live music, some nightlife")
+## Built with
+Lovable, Vite, Supabase
 
-- Optional budget per person
+## How I built it
+I handled the product side end to end: gathering requirements, designing the
+business logic (including the cost split), testing each feature, and releasing
+improvements iteratively against a prioritized roadmap.
 
-RESULTS (after submit, use AI to generate):
-
-1. Stays: 4 Airbnb-style options (whole house or large rental that fits the group) and 4 hotel options. For each: name, neighborhood, estimated nightly price, why it fits the vibe, and a link to a prefilled Airbnb/Booking.com/Google search for that area and dates.
-
-2. Activities: 8-10 suggestions matched to the vibe (food, nightlife, outdoors, sports, etc.). For each: name, category, estimated cost per person, and a short description. Let users check off the ones they want.
-
-COST CALCULATOR:
-
-- Users select one stay and any activities.
-
-- Total = (nightly rate x nights) + activity costs x people, plus editable estimates for food, transport, and drinks.
-
-- Show the grand total and the per-person cost, updating live.
-
-- Include an option to have the groom's share split among the other guests.
-
-DESIGN: Modern, mobile-first, fun but clean. Cards for options, a sticky cost summary bar at the bottom.
-
-TECH: Use Lovable AI/Supabase edge function to generate the stay and activity suggestions as structured JSON. Label all prices as estimates. Add a "Save/Share trip" button that generates a shareable link.
-
-This project was built with [Lovable](https://lovable.dev).
-
-**Live app**: https://tripful.lovable.app
-
-## Build with Lovable
-
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/d3a86984-ce2d-5996-a047-af1acbfcb6a7).
-
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
-
-## Development
-
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
-
-```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
-```
+## Author
+**Moise Louis**: claims specialist moving into automation and software development.
+[LinkedIn](https://linkedin.com/in/moise-louis-a27b468a)
