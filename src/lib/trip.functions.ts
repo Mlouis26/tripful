@@ -77,6 +77,6 @@ export const saveTrip = createServerFn({ method: "POST" })
 export const getTrip = createServerFn({ method: "GET" })
   .validator((d: { id: string }) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data }) => {
-    const { data: row } = await (await db()).from("trips").select("data").eq("id", data.id).maybeSingle();
+    const { data: row } = await (await db()).from("trips").select("data").eq("id", data.id).eq("is_shared", true).maybeSingle();
     return (row?.data as TripState | undefined) ?? null;
   });

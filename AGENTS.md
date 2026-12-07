@@ -10,7 +10,9 @@
 <!-- LOVABLE:END -->
 
 - Trip suggestions come from a server function (src/lib/trip.functions.ts → ai.server.ts) using Lovable AI structured output; keeps the AI key server-side.
-- Shared trips are stored as one JSON snapshot per row in `trips` (public read/insert by UUID); share links need no accounts.
+- Shared trips use immutable JSON snapshots marked `is_shared` in `trips`; server UUID reads return only shared rows, keeping private autosaves off public share links.
+- Private trip persistence stores the complete form and planner snapshot alongside searchable fields; debounced writes are serialized to preserve selections and itinerary order. Account functions use authenticated RLS; guest functions verify a hashed browser token on unowned rows. Claiming clears that token before account access.
+- Auth has one root listener for validated identity transitions and guest-trip claiming; profiles auto-create at signup, and sign-out clears protected query caches and the active trip pointer.
 - Cost math lives in src/lib/trip.ts `calcTotals` with tests in trip.test.ts; UI never duplicates the formula.
 - Home flight-date visibility, fallback dates, and date-order validation use `flightFormDates` in src/lib/trip.ts so the form and regression tests share the same rules.
 - Home planning uses two steps with choices held in the parent form; `surpriseTripInput` supplies skip defaults without destroying edits, and `personalizationContext` feeds all AI suggestion paths so preferences and explanations stay consistent. New snapshot fields remain optional for older shared trips.

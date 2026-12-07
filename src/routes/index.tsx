@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, CalendarDays, Check, Crown, Heart, Loader2, MapPin, Plane, Plus, Sparkles, Users, Vote, X } from "lucide-react";
@@ -14,8 +14,14 @@ import { generateTrip } from "@/lib/trip.functions";
 import { defaultExtras, flightFormDates, groupVibeOptions, interestOptions, lodgingOptions, paceOptions, surpriseTripInput, tripTypes, usd, type GroupVibe, type Lodging, type Pace, type TripInput, type TripState, type TripType } from "@/lib/trip";
 import { clearTripSnapshot, loadTripSnapshot } from "@/lib/trip-store";
 import { cn } from "@/lib/utils";
+import { SignInPrompt, useTripAuth } from "@/components/TripAuth";
+import { SaveIndicator } from "@/components/SaveIndicator";
+import { useTripAutosave } from "@/hooks/use-trip-autosave";
+import { activeTripId, guestToken, setActiveTripId, type DraftSnapshot, type PlanningForm } from "@/lib/persistence";
+import { getGuestDraft, getOwnedDraft } from "@/lib/persistence.functions";
 
 export const Route = createFileRoute("/")({
+  validateSearch: (s: Record<string, unknown>): { resume?: string; new?: boolean } => ({ ...(typeof s["resume"] === "string" && /^[0-9a-f-]{36}$/i.test(s["resume"]) ? { resume: s["resume"] } : {}), ...(s["new"] === true || s["new"] === "true" ? { new: true } : {}) }),
   head: () => ({
     meta: [
       { title: "Tripful — plan the group trip in minutes" },
@@ -26,25 +32,32 @@ export const Route = createFileRoute("/")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  component: Index,
+  component: HomePage,
 });
+
+function HomePage() {
+  const search = Route.useSearch();
+  return <Index key={`${search.resume ?? "home"}:${search.new ?? false}`} />;
+}
 
 function iso(d: Date) {
   return d.toISOString().slice(0, 10);
 }
 
 function Index() {
+  const search = Route.useSearch();
+  const auth = useTripAuth();
+  const getGuest = useServerFn(getGuestDraft);
+  const getOwned = useServerFn(getOwnedDraft);
+  const [restored, setRestored] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [draftId, setDraftId] = useState<string | null>(null);
+  const booted = useRef(false);
   const gen = useServerFn(generateTrip);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [trip, setTrip] = useState<TripState | null>(null);
-  // A trip visited in this tab (e.g. after a detour to the assistant) picks up where it left off.
-  useEffect(() => {
-    const saved = loadTripSnapshot();
-    if (saved) setTrip(saved);
-  }, []);
-  type FormState = { destination: string; checkIn: string; checkOut: string; people: string; vibe: string; budget: number; tripType: TripType; lodging: Lodging; pace: Pace; groupVibe: GroupVibe };
-  const [form, setForm] = useState<FormState>(() => {
+  const [form, setForm] = useState<PlanningForm>(() => {
     const a = new Date(Date.now() + 30 * 86400000);
     const b = new Date(a.getTime() + 3 * 86400000);
     return { destination: "Austin, TX", checkIn: iso(a), checkOut: iso(b), people: "8", vibe: "", budget: 1000, tripType: "group", lodging: "both", pace: "Balanced", groupVibe: "Chill" };
@@ -63,6 +76,33 @@ function Index() {
   // null = follow trip check-in / check-out
   const [departDate, setDepartDate] = useState<string | null>(null);
   const [returnDate, setReturnDate] = useState<string | null>(null);
+  useEffect(() => {
+    if (!auth.ready || booted.current) return;
+    booted.current = true;
+    let alive = true;
+    async function restore() {
+      if (search.new) { setActiveTripId(null); clearTripSnapshot(); }
+      const id = search.new ? null : search.resume ?? activeTripId();
+      try {
+        if (id) {
+          const saved = auth.user ? await getOwned({ data: { id } }) : await getGuest({ data: { id, token: guestToken() } });
+          if (!alive) return;
+          if (!saved) { setRestoreError("This trip isn't available to this account or browser. Sign in to its account, or start a new trip."); return; }
+          setDraftId(id); setActiveTripId(id);
+          setForm(saved.form); setStep(saved.step); setFlexible(saved.flexible); setInterests(saved.interests); setCustomInterest(saved.customInterest);
+          setOrigins(saved.origins); setDepartDate(saved.departDate); setReturnDate(saved.returnDate); setTrip(saved.trip);
+        } else if (!search.new) {
+          const legacy = loadTripSnapshot();
+          if (legacy) setTrip(legacy);
+        }
+        if (alive) setRestored(true);
+      } catch { if (alive) setRestoreError("Couldn't load your saved trip. Refresh to try again; your saved trip hasn't changed."); }
+    }
+    void restore();
+    return () => { alive = false; };
+  }, [auth.ready, auth.user, getGuest, getOwned, search.new, search.resume]);
+  const snapshot: DraftSnapshot = { form, step, flexible, interests, customInterest, origins, departDate, returnDate, trip };
+  const autosave = useTripAutosave(snapshot, restored, draftId);
   const { enabled: hasFlights, depart, ret, error: flightDateError } = flightFormDates(origins, form, departDate, returnDate);
   const setOrigin = (i: number, k: "city" | "travelers", v: string) =>
     setOrigins((os) => os.map((o, j) => (j === i ? { ...o, [k]: v } : o)));
@@ -116,11 +156,14 @@ function Index() {
     window.requestAnimationFrame(() => document.getElementById("planning-step")?.focus());
   }
 
-  if (trip) return <main className="min-h-screen"><TripPlanner initial={trip} onReset={() => { clearTripSnapshot(); setTrip(null); }} /></main>;
+  if (restoreError) return <main className="mx-auto max-w-xl px-4 py-12"><p role="alert">{restoreError}</p><div className="mt-4 flex gap-2"><Button asChild><Link to="/" search={{ new: true }}>Start a new trip</Link></Button><Button asChild variant="outline"><Link to="/auth">Sign in</Link></Button></div></main>;
+  if (!restored) return <main className="mx-auto max-w-xl px-4 py-12"><p role="status">Loading your trip…</p></main>;
+  if (trip) return <main className="min-h-screen"><div className="mx-auto max-w-5xl px-4 pt-3"><SaveIndicator status={autosave.status} retry={autosave.flush} /><SignInPrompt beforeSignIn={autosave.flush} /></div><TripPlanner initial={trip} onChange={setTrip} onReset={() => { clearTripSnapshot(); setTrip(null); }} /></main>;
 
   return (
     <main className="min-h-screen">
       <div className="mx-auto max-w-xl px-4 py-6 sm:py-12">
+        <SaveIndicator status={autosave.status} retry={autosave.flush} />
         <p className="inline-flex items-center gap-1 rounded-full bg-secondary px-3 py-1 text-xs font-semibold uppercase tracking-widest text-secondary-foreground">
           <Sparkles className="size-3.5 text-primary" />AI trip planner
         </p>

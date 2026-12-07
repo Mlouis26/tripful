@@ -202,6 +202,8 @@ export type TripState = {
   suggestions: Suggestions;
   selectedStayId: string | null;
   selectedActivityIds: string[];
+  /** Selected origin-option ids; optional for older snapshots. */
+  selectedFlights?: string[] | undefined;
   extras: Extras;
   groomFree: boolean;
   itinerary?: Itinerary | undefined;

@@ -36,6 +36,20 @@
       "when": 1796096034873,
       "tag": "0004_lock_trips_server_only",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796681022188,
+      "tag": "0005_persist_owned_trips",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796681118550,
+      "tag": "0006_trip_planner_profiles",
+      "breakpoints": true
     }
   ]
 }

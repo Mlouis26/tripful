@@ -27,6 +27,7 @@ export type Database = {
           notes: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           category?: string
           cost_per_person?: number | null
@@ -78,6 +79,7 @@ export type Database = {
           origin: string | null
           token_hash: string
         }
+        ComputedFields: never
         Insert: {
           group_id: string
           id?: string
@@ -117,6 +119,7 @@ export type Database = {
           owed_at_record: number
           received_at: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           group_id: string
@@ -166,6 +169,7 @@ export type Database = {
           locked: boolean
           ref_id: string
         }
+        ComputedFields: never
         Insert: {
           anonymous?: boolean
           created_at?: string
@@ -205,6 +209,7 @@ export type Database = {
           poll_item_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           choice: string
           member_id: string
@@ -234,45 +239,117 @@ export type Database = {
           },
         ]
       }
+      profiles: {
+        Row: {
+          avatar_url: string | null
+          display_name: string
+          id: string
+          preferences: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          avatar_url?: string | null
+          display_name?: string
+          id: string
+          preferences?: NonNullable<Json>
+        }
+        Update: {
+          avatar_url?: string | null
+          display_name?: string
+          id?: string
+          preferences?: NonNullable<Json>
+        }
+        Relationships: []
+      }
       trip_groups: {
         Row: {
           auto_vote_activities: boolean
           created_at: string
           id: string
-          payment_settings: Json
-          trip: Json
+          payment_settings: NonNullable<Json>
+          trip: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
           auto_vote_activities?: boolean
           created_at?: string
           id?: string
-          payment_settings?: Json
-          trip: Json
+          payment_settings?: NonNullable<Json>
+          trip: NonNullable<Json>
         }
         Update: {
           auto_vote_activities?: boolean
           created_at?: string
           id?: string
-          payment_settings?: Json
-          trip?: Json
+          payment_settings?: NonNullable<Json>
+          trip?: NonNullable<Json>
         }
         Relationships: []
       }
       trips: {
         Row: {
+          check_in: string
+          check_out: string
           created_at: string
-          data: Json
+          data: NonNullable<Json>
+          destination: string
+          guest_token: string | null
           id: string
+          is_shared: boolean
+          itinerary_data: NonNullable<Json>
+          name: string
+          number_of_people: number
+          owner_user_id: string | null
+          preferences: NonNullable<Json>
+          selected_activities: NonNullable<Json>
+          selected_flights: NonNullable<Json>
+          selected_stay_options: NonNullable<Json>
+          status: string
+          trip_type: string
+          updated_at: string
         }
+        ComputedFields: never
         Insert: {
+          check_in?: string
+          check_out?: string
           created_at?: string
-          data: Json
+          data: NonNullable<Json>
+          destination?: string
+          guest_token?: string | null
           id?: string
+          is_shared?: boolean
+          itinerary_data?: NonNullable<Json>
+          name?: string
+          number_of_people?: number
+          owner_user_id?: string | null
+          preferences?: NonNullable<Json>
+          selected_activities?: NonNullable<Json>
+          selected_flights?: NonNullable<Json>
+          selected_stay_options?: NonNullable<Json>
+          status?: string
+          trip_type?: string
+          updated_at?: string
         }
         Update: {
+          check_in?: string
+          check_out?: string
           created_at?: string
-          data?: Json
+          data?: NonNullable<Json>
+          destination?: string
+          guest_token?: string | null
           id?: string
+          is_shared?: boolean
+          itinerary_data?: NonNullable<Json>
+          name?: string
+          number_of_people?: number
+          owner_user_id?: string | null
+          preferences?: NonNullable<Json>
+          selected_activities?: NonNullable<Json>
+          selected_flights?: NonNullable<Json>
+          selected_stay_options?: NonNullable<Json>
+          status?: string
+          trip_type?: string
+          updated_at?: string
         }
         Relationships: []
       }

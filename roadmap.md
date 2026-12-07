@@ -1,7 +1,11 @@
 # Roadmap
 
 ## Next
-- (nothing pending)
+- [ ] Private trip storage, guest tokens and account ownership
+- [ ] Debounced autosave and exact form/planner restoration
+- [ ] Email magic links, Google sign-in, user profiles and guest-trip claiming
+- [ ] My trips: continue, rename, duplicate and delete
+- [ ] Verify guest/account persistence, access restrictions and existing sharing
 
 ## Done (two-step trip planning)
 - [x] Two-step form with preserved choices, budget slider, interests, pace, vibe, summary and skip defaults

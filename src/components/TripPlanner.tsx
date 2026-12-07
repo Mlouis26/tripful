@@ -175,7 +175,7 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
       } catch {
         toast.success("Trip saved", { description: url });
       }
-      if (kind === "trip") window.history.replaceState(null, "", `/trip/${id}`);
+      // Sharing creates a separate read-only snapshot, not the editable draft's URL.
     } catch {
       toast.error("Couldn't save the trip. Try again.");
     } finally {
@@ -223,7 +223,7 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
               )}
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {onReset && <Button variant="outline" className="rounded-full" onClick={onReset}>Edit trip</Button>}
             <Button asChild variant="outline" className="rounded-full">
               <Link to="/assistant">
@@ -253,6 +253,7 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
                 </p>
               </div>
               <div className="flex gap-2">
+              {!readOnly && <Button variant={state.selectedFlights?.includes(`${i}:${o.city}`) ? "secondary" : "outline"} aria-pressed={state.selectedFlights?.includes(`${i}:${o.city}`) ?? false} onClick={() => setState((s) => { const id = `${i}:${o.city}`; const ids = s.selectedFlights ?? []; return { ...s, selectedFlights: ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id] }; })}>{state.selectedFlights?.includes(`${i}:${o.city}`) ? <><Check className="size-4" />Selected</> : "Select flight option"}</Button>}
               <VoteButton vote={vote} kind="flight" refId={`${i}:${o.city}`} label={`Flight from ${o.city}`} />
               <Button asChild variant="outline" className="rounded-full">
                 <a href={flightLink(o, input)} target="_blank" rel="noreferrer">

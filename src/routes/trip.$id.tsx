@@ -59,7 +59,7 @@ function SharedTrip() {
       <div className="mx-auto max-w-5xl px-4 pt-4">
         <Link to="/" className="text-sm font-semibold text-primary">← Plan your own trip</Link>
       </div>
-      <TripPlanner initial={trip} />
+      <TripPlanner initial={trip} readOnly />
     </main>
   );
 }
