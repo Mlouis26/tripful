@@ -1,11 +1,15 @@
 # Roadmap
 
 ## Next
-- [ ] Private trip storage, guest tokens and account ownership
-- [ ] Debounced autosave and exact form/planner restoration
-- [ ] Email magic links, Google sign-in, user profiles and guest-trip claiming
-- [ ] My trips: continue, rename, duplicate and delete
-- [ ] Verify guest/account persistence, access restrictions and existing sharing
+- (nothing pending)
+
+## Done (persistent trips)
+- [x] Private trip storage, hashed guest tokens and account ownership
+- [x] One-second serialized autosave, Saved/Saving/Retry indicators and complete form/planner restoration
+- [x] Email magic links, Google sign-in, automatic user profiles and guest-trip claiming
+- [x] My trips: continue, rename, duplicate, delete, status and display-name editing
+- [x] Live guest/account saves, generated stay/flight selections, itinerary order, share/reopen, sign-out, second-account isolation and mobile checks; 56 tests passed
+- [x] Email request error state checked; real inbox delivery and external Google sign-in remain unverified (test email uses a reserved domain)
 
 ## Done (two-step trip planning)
 - [x] Two-step form with preserved choices, budget slider, interests, pace, vibe, summary and skip defaults

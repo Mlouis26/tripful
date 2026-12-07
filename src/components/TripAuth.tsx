@@ -30,7 +30,7 @@ export function TripAuthProvider({ children }: { children: ReactNode }) {
       const { data } = await supabase.auth.getUser();
       if (!alive || current !== sequence) return;
       if (data.user) {
-        try { await claim({ data: { token: guestToken() } }); }
+        try { await claim({ data: { token: guestToken() } }); if (alive) setError(null); }
         catch { if (alive) setError("Your guest trips couldn't be attached yet. Try saving again."); }
       }
       if (!alive || current !== sequence) return;

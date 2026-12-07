@@ -10,7 +10,7 @@ function AuthPage() {
   const { user, ready, error } = useTripAuth();
   return <main className="mx-auto max-w-xl px-4 py-12">
     <h1 className="mb-6 text-3xl font-extrabold">Your next trip is waiting.</h1>
-    {!ready ? <p role="status">Checking your sign-in…</p> : user ? <div className="space-y-4"><p role="status">You're signed in. Your guest trips are now attached to your account.</p><Button asChild><Link to="/my-trips">Go to My trips</Link></Button></div> : <SignInPrompt heading="Sign in to Tripful" />}
+    {!ready ? <p role="status">Checking your sign-in…</p> : user ? <div className="space-y-4"><p role="status">{error ? "You're signed in, but your guest trips still need to be attached." : "You're signed in. Your guest trips are now attached to your account."}</p><Button asChild><Link to="/my-trips">Go to My trips</Link></Button></div> : <SignInPrompt heading="Sign in to Tripful" />}
     {error && <p role="alert" className="mt-4 text-destructive">{error}</p>}
     <Button asChild variant="link" className="mt-4 px-0"><Link to="/">Continue planning</Link></Button>
   </main>;

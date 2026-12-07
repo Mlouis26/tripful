@@ -79,14 +79,12 @@ function Index() {
   useEffect(() => {
     if (!auth.ready || booted.current) return;
     booted.current = true;
-    let alive = true;
     async function restore() {
       if (search.new) { setActiveTripId(null); clearTripSnapshot(); }
       const id = search.new ? null : search.resume ?? activeTripId();
       try {
         if (id) {
           const saved = auth.user ? await getOwned({ data: { id } }) : await getGuest({ data: { id, token: guestToken() } });
-          if (!alive) return;
           if (!saved) { setRestoreError("This trip isn't available to this account or browser. Sign in to its account, or start a new trip."); return; }
           setDraftId(id); setActiveTripId(id);
           setForm(saved.form); setStep(saved.step); setFlexible(saved.flexible); setInterests(saved.interests); setCustomInterest(saved.customInterest);
@@ -95,14 +93,20 @@ function Index() {
           const legacy = loadTripSnapshot();
           if (legacy) setTrip(legacy);
         }
-        if (alive) setRestored(true);
-      } catch { if (alive) setRestoreError("Couldn't load your saved trip. Refresh to try again; your saved trip hasn't changed."); }
+        setRestored(true);
+      } catch { setRestoreError("Couldn't load your saved trip. Refresh to try again; your saved trip hasn't changed."); }
     }
     void restore();
-    return () => { alive = false; };
-  }, [auth.ready, auth.user, getGuest, getOwned, search.new, search.resume]);
+    // The validated identity, not the User object's reference, controls restoration.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [auth.ready, auth.user?.id, search.new, search.resume]);
   const snapshot: DraftSnapshot = { form, step, flexible, interests, customInterest, origins, departDate, returnDate, trip };
   const autosave = useTripAutosave(snapshot, restored, draftId);
+  const navigate = Route.useNavigate();
+  useEffect(() => {
+    // The new-trip command is consumed once; refresh then resumes the saved draft.
+    if (search.new && autosave.status === "saved") void navigate({ to: "/", search: {}, replace: true });
+  }, [search.new, autosave.status, navigate]);
   const { enabled: hasFlights, depart, ret, error: flightDateError } = flightFormDates(origins, form, departDate, returnDate);
   const setOrigin = (i: number, k: "city" | "travelers", v: string) =>
     setOrigins((os) => os.map((o, j) => (j === i ? { ...o, [k]: v } : o)));
