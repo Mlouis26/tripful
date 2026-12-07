@@ -11,7 +11,34 @@ export type TripInput = {
   tripType?: TripType | undefined;
   lodging?: Lodging | undefined; // defaults to "both"
   interests?: string[] | undefined;
+  pace?: Pace | undefined;
+  groupVibe?: GroupVibe | undefined;
+  notes?: string | undefined;
 };
+
+export const paceOptions = ["Relaxed", "Balanced", "Packed"] as const;
+export type Pace = (typeof paceOptions)[number];
+export const groupVibeOptions = ["Chill", "Party", "Luxury", "Budget-friendly", "Adventurous"] as const;
+export type GroupVibe = (typeof groupVibeOptions)[number];
+
+/** Skip only changes the submitted input; the user's form choices remain intact. */
+export function surpriseTripInput(input: TripInput): TripInput {
+  const { origins: _origins, departDate: _depart, returnDate: _return, ...base } = input;
+  return { ...base, budget: null, interests: [], lodging: "both", pace: "Balanced", groupVibe: "Chill", vibe: "fun, social", notes: "" };
+}
+
+/** Shared by initial suggestions, regeneration and special requests. */
+export function personalizationContext(input: TripInput): string {
+  const pace = input.pace ?? "Balanced";
+  return [
+    `Budget per person for the whole trip: ${input.budget != null ? `$${input.budget} USD` : "Flexible"}. ${input.budget != null ? "Prioritize affordable lodging and activities within this total after allowing for food, drinks, transport and flights; each stay is an alternative, not an additional expense. Do not claim a budget fit you cannot support; flag trade-offs if the budget is unrealistic." : "Offer a realistic mix of price points."}`,
+    `Interests: ${input.interests?.join(", ") || "A varied mix of local favorites"}.`,
+    `Pace: ${pace}. ${pace === "Relaxed" ? "Favor shorter, low-effort activities, nearby venues and ample downtime." : pace === "Packed" ? "Favor a varied, active selection with more experiences and efficient travel between venues." : "Balance activities with downtime and manageable travel."}`,
+    `Group vibe: ${input.groupVibe ?? (input.vibe || "Chill")}.`,
+    input.notes ? `Additional group preferences (must-dos, dietary needs, things to avoid): ${input.notes}` : "",
+    `For every stay and activity, whyThisPick must be one short sentence referencing a specific selected interest or the stated budget (Flexible if no budget), with a concrete reason this option fits. Respect dietary needs and things to avoid. Do not invent user preferences.`,
+  ].filter(Boolean).join("\n");
+}
 
 export type Lodging = "airbnb" | "hotel" | "both";
 export const lodgingOptions = [
@@ -21,8 +48,8 @@ export const lodgingOptions = [
 ] as const;
 
 export const interestOptions = [
-  "Food", "Nightlife", "Live music", "Outdoors", "Sports", "Spa & wellness",
-  "Shopping", "Arts & culture", "Adventure", "Family-friendly",
+  "Food and dining", "Nightlife", "Beaches", "Outdoors and adventure", "Relaxing and spa",
+  "Sightseeing", "Live music and events", "Shopping", "Sports",
 ];
 
 export type Slot = "morning" | "afternoon" | "evening";
@@ -98,6 +125,7 @@ export type Stay = {
   nightlyPrice: number;
   whyItFits: string;
   sleeps: number;
+  whyThisPick?: string | undefined;
 };
 
 export type LinkKind = "venue" | "experience" | "event";
@@ -119,6 +147,7 @@ export type Activity = {
   suggestedBy?: string | undefined;
   notes?: string | undefined;
   costUnknown?: boolean | undefined;
+  whyThisPick?: string | undefined;
 };
 
 export type ActivityLink = { href: string; label: string; icon: "map" | "web" | "reviews" };
@@ -251,6 +280,7 @@ export function describeTrip(state: TripState): string {
     `Dates: ${state.input.checkIn} to ${state.input.checkOut} (${t.nights} nights)`,
     `People: ${t.people}`,
     state.input.vibe ? `Vibe: ${state.input.vibe}` : "",
+    `Personalization: ${personalizationContext(state.input)}`,
     state.input.budget ? `Budget per person: ${usd(state.input.budget)}` : "",
     state.input.origins?.length
       ? `Flying from: ${state.input.origins.map((o) => `${o.city} (${o.travelers})`).join(", ")}; depart ${state.input.departDate || state.input.checkIn}, return ${state.input.returnDate || state.input.checkOut}`

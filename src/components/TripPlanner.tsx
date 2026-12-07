@@ -423,6 +423,7 @@ function StayCard({ stay, state, nights, picked, counted, onSelect, extra }: { s
         </div>
       </div>
       <p className="mt-2 flex-1 text-sm">{stay.whyItFits}</p>
+      {stay.whyThisPick && <p className="mt-2 text-sm text-muted-foreground"><span className="font-semibold text-primary">Why this pick: </span>{stay.whyThisPick}</p>}
       <p className="mt-2 text-xs text-muted-foreground">≈ {usd(stay.nightlyPrice * nights)} for {nights} nights</p>
       <div className="mt-3 flex gap-2">
         <Button onClick={onSelect} variant={on ? "default" : "outline"} className="flex-1 rounded-full">
@@ -505,6 +506,7 @@ function ActivityCard({
         {a.bookingRequired && <span className="inline-flex items-center gap-1 rounded-full bg-destructive/10 px-2 py-0.5 text-destructive"><Ticket className="size-3" />Booking required</span>}
       </div>
       {a.description && <p className="mt-2 flex-1 text-sm text-muted-foreground">{a.description}</p>}
+      {a.whyThisPick && <p className="mt-2 text-sm text-muted-foreground"><span className="font-semibold text-primary">Why this pick: </span>{a.whyThisPick}</p>}
       {!a.description && <div className="flex-1" />}
       <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm" onPointerDown={(e) => e.stopPropagation()}>
         {links.map((l) => {

@@ -13,6 +13,7 @@
 - Shared trips are stored as one JSON snapshot per row in `trips` (public read/insert by UUID); share links need no accounts.
 - Cost math lives in src/lib/trip.ts `calcTotals` with tests in trip.test.ts; UI never duplicates the formula.
 - Home flight-date visibility, fallback dates, and date-order validation use `flightFormDates` in src/lib/trip.ts so the form and regression tests share the same rules.
+- Home planning uses two steps with choices held in the parent form; `surpriseTripInput` supplies skip defaults without destroying edits, and `personalizationContext` feeds all AI suggestion paths so preferences and explanations stay consistent. New snapshot fields remain optional for older shared trips.
 - Trip type ("bachelor" | "group" | "couples") lives on `TripInput.tripType`. Old shared-trip snapshots predate it and must keep loading: `tripTypeLabel` falls back to "group trip". Keep the `groomFree` field name for snapshot compatibility; only its UI label varies by trip type.
 - Assistant chat streams from a TanStack server route (src/routes/api/chat.ts → src/lib/chat.server.ts) rather than a server function, because the AI SDK UI stream needs a raw SSE endpoint and the AI key must stay server-side.
 - Assistant conversations are ephemeral by design: messages live only in memory, thread ids live in the URL, thread titles in sessionStorage (src/lib/assistant/threads.ts); the in-progress trip is mirrored to sessionStorage (src/lib/trip-store.ts) and passed to the model as text from `describeTrip()` so nothing new is invented.

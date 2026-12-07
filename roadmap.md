@@ -3,6 +3,11 @@
 ## Next
 - (nothing pending)
 
+## Done (two-step trip planning)
+- [x] Two-step form with preserved choices, budget slider, interests, pace, vibe, summary and skip defaults
+- [x] Pass personalization into all suggestion generation and show tailored Why this pick explanations
+- [x] Verify back navigation, mobile layout, flight validation, live default and personalized generation; 50 tests passed
+
 ## Done (home flight inputs)
 - [x] Hide dates until a city is entered; default to trip dates and sync only unedited fields
 - [x] Gentle return-before-departure warning; preserve multiple cities and traveler counts

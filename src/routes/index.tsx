@@ -2,15 +2,16 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
-import { CalendarDays, ChevronDown, Crown, Heart, Loader2, MapPin, Plane, Plus, Sparkles, Users, Vote, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, Check, Crown, Heart, Loader2, MapPin, Plane, Plus, Sparkles, Users, Vote, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { TripDatesPicker } from "@/components/TripDatesPicker";
 import { TripPlanner } from "@/components/TripPlanner";
 import { generateTrip } from "@/lib/trip.functions";
-import { defaultExtras, flightFormDates, interestOptions, lodgingOptions, tripTypes, type Lodging, type TripInput, type TripState, type TripType } from "@/lib/trip";
+import { defaultExtras, flightFormDates, groupVibeOptions, interestOptions, lodgingOptions, paceOptions, surpriseTripInput, tripTypes, usd, type GroupVibe, type Lodging, type Pace, type TripInput, type TripState, type TripType } from "@/lib/trip";
 import { clearTripSnapshot, loadTripSnapshot } from "@/lib/trip-store";
 import { cn } from "@/lib/utils";
 
@@ -42,19 +43,20 @@ function Index() {
     const saved = loadTripSnapshot();
     if (saved) setTrip(saved);
   }, []);
-  type FormState = { destination: string; checkIn: string; checkOut: string; people: string; vibe: string; budget: string; tripType: TripType; lodging: Lodging };
+  type FormState = { destination: string; checkIn: string; checkOut: string; people: string; vibe: string; budget: number; tripType: TripType; lodging: Lodging; pace: Pace; groupVibe: GroupVibe };
   const [form, setForm] = useState<FormState>(() => {
     const a = new Date(Date.now() + 30 * 86400000);
     const b = new Date(a.getTime() + 3 * 86400000);
-    return { destination: "Austin, TX", checkIn: iso(a), checkOut: iso(b), people: "8", vibe: "", budget: "", tripType: "group", lodging: "both" };
+    return { destination: "Austin, TX", checkIn: iso(a), checkOut: iso(b), people: "8", vibe: "", budget: 1000, tripType: "group", lodging: "both", pace: "Balanced", groupVibe: "Chill" };
   });
-  const [personalizeOpen, setPersonalizeOpen] = useState(false);
+  const [step, setStep] = useState<1 | 2>(1);
+  const [flexible, setFlexible] = useState(true);
   const [interests, setInterests] = useState<string[]>([]);
   const [customInterest, setCustomInterest] = useState("");
   const toggleInterest = (i: string) => setInterests((xs) => (xs.includes(i) ? xs.filter((x) => x !== i) : [...xs, i]));
   const addCustom = () => {
     const v = customInterest.trim().slice(0, 40);
-    if (v && !interests.some((x) => x.toLowerCase() === v.toLowerCase())) setInterests((xs) => [...xs, v]);
+    if (v && interests.length < 20 && !interests.some((x) => x.toLowerCase() === v.toLowerCase())) setInterests((xs) => [...xs, v]);
     setCustomInterest("");
   };
   const [origins, setOrigins] = useState([{ city: "", travelers: "" }]);
@@ -67,30 +69,30 @@ function Index() {
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  async function buildTrip(skip = false) {
     setError(null);
     if (!form.checkIn || !form.checkOut) return setError("Choose your check-in and check-out dates.");
     if (form.checkOut <= form.checkIn) return setError("Check-out must be after check-in.");
-    if (flightDateError) {
-      setPersonalizeOpen(true);
-      return setError(flightDateError);
-    }
+    if (!skip && flightDateError) return setError(flightDateError);
     const cleanOrigins = origins
       .filter((o) => o.city.trim())
       .map((o) => ({ city: o.city.trim(), travelers: Math.max(1, Math.floor(Number(o.travelers) || 1)) }));
-    const input: TripInput = {
+    const personalized: TripInput = {
       destination: form.destination.trim() || "Austin, TX",
       checkIn: form.checkIn,
       checkOut: form.checkOut,
       people: Math.max(1, Math.floor(Number(form.people) || 1)),
-      vibe: form.vibe.trim(),
-      budget: form.budget ? Number(form.budget) : null,
+      vibe: form.groupVibe,
+      notes: form.vibe.trim(),
+      pace: form.pace,
+      groupVibe: form.groupVibe,
+      budget: flexible ? null : form.budget,
       tripType: form.tripType,
       lodging: form.lodging,
-      ...(interests.length ? { interests } : {}),
+      interests: customInterest.trim() && interests.length < 20 && !interests.some((i) => i.toLowerCase() === customInterest.trim().toLowerCase()) ? [...interests, customInterest.trim()] : interests,
       ...(cleanOrigins.length ? { origins: cleanOrigins, departDate: depart, returnDate: ret } : {}),
     };
+    const input = skip ? surpriseTripInput(personalized) : personalized;
     setLoading(true);
     try {
       const res = await gen({ data: input });
@@ -102,6 +104,16 @@ function Index() {
     } finally {
       setLoading(false);
     }
+  }
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (step === 2) { void buildTrip(); return; }
+    setError(null);
+    if (!form.checkIn || !form.checkOut) return setError("Choose your check-in and check-out dates.");
+    if (form.checkOut <= form.checkIn) return setError("Check-out must be after check-in.");
+    setStep(2);
+    window.requestAnimationFrame(() => document.getElementById("planning-step")?.focus());
   }
 
   if (trip) return <main className="min-h-screen"><TripPlanner initial={trip} onReset={() => { clearTripSnapshot(); setTrip(null); }} /></main>;
@@ -130,7 +142,19 @@ function Index() {
           ))}
         </ul>
 
-        <form onSubmit={submit} className="mt-4 space-y-4 rounded-3xl bg-card p-4 shadow-card sm:mt-5 sm:p-6">
+        <form onSubmit={submit} className="mt-5 space-y-5 border-t border-border pt-5">
+          <div className="flex items-center justify-between gap-4">
+            <p className="text-xs font-semibold uppercase tracking-widest text-primary" aria-live="polite">Step {step} of 2</p>
+            <div className="flex w-24 gap-1.5" role="progressbar" aria-label="Planning progress" aria-valuemin={0} aria-valuemax={2} aria-valuenow={step}>
+              <span className="h-1.5 flex-1 rounded-full bg-primary" />
+              <span className={cn("h-1.5 flex-1 rounded-full", step === 2 ? "bg-primary" : "bg-border")} />
+            </div>
+          </div>
+          <div>
+            <h2 id="planning-step" tabIndex={-1} className="text-2xl font-extrabold outline-none">{step === 1 ? "Where and when" : "Make it yours"}</h2>
+            {step === 2 && <p className="mt-1 text-sm text-muted-foreground">Tell us what your group is into and we'll build the plan around it.</p>}
+          </div>
+          {step === 1 ? <>
           <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Trip type">
             {tripTypes.map((t) => {
               const Icon = { bachelor: Crown, group: Users, couples: Heart }[t.id];
@@ -144,7 +168,7 @@ function Index() {
                   aria-checked={on}
                   onClick={() => setForm((f) => ({ ...f, tripType: t.id }))}
                   className={cn(
-                    "h-auto min-w-0 flex-col items-center gap-1 whitespace-normal rounded-2xl border-2 px-2 py-2 text-xs font-semibold transition sm:p-3 sm:text-sm",
+                    "h-auto min-h-16 min-w-0 flex-col items-center gap-1 whitespace-normal rounded-lg border-2 px-2 py-2 text-xs font-semibold transition sm:p-3 sm:text-sm",
                     on ? "border-primary bg-secondary/60" : "border-border bg-muted/40 hover:border-ring",
                   )}
                 >
@@ -155,32 +179,58 @@ function Index() {
             })}
           </div>
           <Field label="Destination">
-            <Input value={form.destination} onChange={set("destination")} required maxLength={120} />
+            <Input className="h-12" value={form.destination} onChange={set("destination")} required maxLength={120} />
           </Field>
           <TripDatesPicker checkIn={form.checkIn} checkOut={form.checkOut} onChange={(r) => setForm((f) => ({ ...f, ...r }))} />
-          <Field label="People"><Input type="number" min={1} max={60} value={form.people} onChange={set("people")} required /></Field>
-          {error && <p className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
-          <Button type="submit" variant="hero" size="lg" className="h-12 w-full text-base" disabled={loading}>
-            {loading ? <><Loader2 className="size-5 animate-spin" />Planning your trip…</> : <>Plan the trip <Sparkles className="size-5" /></>}
+          <Field label="People"><Input className="h-12" type="number" min={1} max={60} value={form.people} onChange={set("people")} required /></Field>
+          <Button type="submit" variant="hero" size="lg" className="h-12 w-full text-base">
+            Next <ArrowRight className="size-5" />
           </Button>
-          {loading && <p className="text-center text-xs text-muted-foreground">This usually takes 20–40 seconds.</p>}
-
-          <Collapsible
-            open={personalizeOpen}
-            onOpenChange={setPersonalizeOpen}
-            className="border-t border-border pt-4"
-          >
-            <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <span>
-                <span className="block text-sm font-semibold">Personalize your trip</span>
-                <span className="block text-xs text-muted-foreground">Optional: better results with more detail.</span>
-              </span>
-              <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", personalizeOpen && "rotate-180")} />
-            </CollapsibleTrigger>
-            <CollapsibleContent className="mt-4 space-y-4 overflow-hidden">
-              <Field label="Budget / person (optional)">
-                <Input type="number" min={0} placeholder="$" value={form.budget} onChange={set("budget")} />
+          </> : <div className="space-y-6">
+              <Button type="button" variant="ghost" className="h-11 px-0 text-muted-foreground" disabled={loading} onClick={() => { setStep(1); setError(null); window.requestAnimationFrame(() => document.getElementById("planning-step")?.focus()); }}><ArrowLeft />Back to where and when</Button>
+              <fieldset className="space-y-3">
+                <legend className="text-sm font-semibold">Budget per person</legend>
+                <div className="flex items-center justify-between gap-3">
+                  <output className="text-2xl font-extrabold" aria-live="polite">{flexible ? "Flexible" : usd(form.budget)}</output>
+                  <label className="flex min-h-11 items-center gap-2 text-sm font-medium">Flexible<Switch checked={flexible} onCheckedChange={setFlexible} aria-label="Flexible budget" /></label>
+                </div>
+                <Slider aria-label="Budget per person" aria-valuetext={usd(form.budget)} className="min-h-11" min={100} max={10000} step={50} value={[form.budget]} onValueChange={(values) => { const value = values[0]; if (value !== undefined) { setFlexible(false); setForm((f) => ({ ...f, budget: value })); } }} />
+                <div className="flex justify-between text-xs text-muted-foreground"><span>$100</span><span>$10,000 · total per person</span></div>
+              </fieldset>
+              <fieldset>
+                <legend className="mb-2 text-sm font-semibold">Interests</legend>
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Interests">
+                  {[...interestOptions, ...interests.filter((i) => !interestOptions.includes(i))].map((i) => {
+                    const on = interests.includes(i);
+                    return <Button key={i} type="button" variant={on ? "default" : "outline"} aria-pressed={on} onClick={() => toggleInterest(i)} className="min-h-11 h-auto whitespace-normal rounded-full px-3 py-2">{on && <Check className="size-3.5" />}{i}</Button>;
+                  })}
+                </div>
+                <div className="mt-3 flex gap-2">
+                  <Input className="h-11" aria-label="Custom interest" placeholder="Add your own (e.g. wine tasting)" maxLength={40} value={customInterest} onChange={(e) => setCustomInterest(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addCustom(); } }} />
+                  <Button className="h-11" type="button" variant="outline" onClick={addCustom} disabled={!customInterest.trim() || interests.length >= 20}><Plus />Add</Button>
+                </div>
+              </fieldset>
+              <fieldset>
+                <legend className="mb-2 text-sm font-semibold">Pace</legend>
+                <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Pace">
+                  {paceOptions.map((pace) => <Button key={pace} type="button" variant={form.pace === pace ? "secondary" : "outline"} role="radio" aria-checked={form.pace === pace} className={cn("h-12 rounded-lg", form.pace === pace && "border-2 border-primary")} onClick={() => setForm((f) => ({ ...f, pace }))}>{pace}</Button>)}
+                </div>
+              </fieldset>
+              <fieldset>
+                <legend className="mb-2 text-sm font-semibold">Group vibe</legend>
+                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Group vibe">
+                  {groupVibeOptions.map((groupVibe) => <Button key={groupVibe} type="button" variant={form.groupVibe === groupVibe ? "default" : "outline"} role="radio" aria-checked={form.groupVibe === groupVibe} className="h-11 rounded-full" onClick={() => setForm((f) => ({ ...f, groupVibe }))}>{groupVibe}</Button>)}
+                </div>
+              </fieldset>
+              <Field label="Anything else we should know?">
+                <Textarea rows={3} maxLength={500} placeholder="Optional: must-dos, dietary needs, things to avoid…" value={form.vibe} onChange={set("vibe")} />
               </Field>
+              <div className="border-t border-border pt-5">
+                <span className="mb-2 block text-sm font-semibold">Lodging type</span>
+                <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Lodging type">
+                  {lodgingOptions.map((l) => <Button key={l.id} type="button" variant={form.lodging === l.id ? "secondary" : "outline"} role="radio" aria-checked={form.lodging === l.id} onClick={() => setForm((f) => ({ ...f, lodging: l.id }))} className={cn("h-auto min-h-12 whitespace-normal rounded-lg px-2 py-2", form.lodging === l.id && "border-2 border-primary")}>{l.label}</Button>)}
+                </div>
+              </div>
               <div className="space-y-2 rounded-2xl bg-muted/50 p-3">
                 <span className="flex items-center gap-1.5 text-sm font-semibold"><Plane className="size-4" />Flying from</span>
                 {origins.map((o, i) => (
@@ -206,48 +256,23 @@ function Index() {
                   </div>
                 )}
               </div>
-              <div>
-                <span className="mb-1 block text-sm font-semibold">Lodging type</span>
-                <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Lodging type">
-                  {lodgingOptions.map((l) => {
-                    const on = form.lodging === l.id;
-                    return (
-                      <button key={l.id} type="button" role="radio" aria-checked={on} onClick={() => setForm((f) => ({ ...f, lodging: l.id }))}
-                        className={cn("rounded-2xl border-2 px-2 py-2 text-sm font-semibold transition", on ? "border-primary bg-secondary/60" : "border-border bg-muted/40 hover:border-ring")}>
-                        {l.label}
-                      </button>
-                    );
-                  })}
+              <div className="space-y-3 border-t border-border pt-5">
+                <p className="text-xs font-semibold uppercase tracking-widest text-primary">Your trip, your way</p>
+                <p className="text-sm font-medium">{tripTypes.find((t) => t.id === form.tripType)?.label} · {form.destination} · {form.people} people · {form.checkIn} → {form.checkOut}</p>
+                <p className="text-sm text-muted-foreground">{flexible ? "Flexible budget" : `${usd(form.budget)} / person`} · {form.pace} pace · {form.groupVibe} · {lodgingOptions.find((l) => l.id === form.lodging)?.label}</p>
+                <p className="text-sm text-muted-foreground">{[...interests, ...(customInterest.trim() && !interests.includes(customInterest.trim()) ? [customInterest.trim()] : [])].join(" · ") || "A mix of local favorites"}</p>
+                {form.vibe.trim() && <p className="break-words text-sm text-muted-foreground">{form.vibe.trim()}</p>}
+                {hasFlights && <p className="text-sm text-muted-foreground">Flying from {origins.filter((o) => o.city.trim()).map((o) => `${o.city} (${o.travelers || 1})`).join(" · ")}</p>}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button type="submit" variant="hero" size="lg" className="h-12 min-w-0 flex-1 px-5 text-base" disabled={loading}>
+                    {loading ? <><Loader2 className="size-5 animate-spin" />Building your trip…</> : <>Build my trip <Sparkles className="size-5" /></>}
+                  </Button>
+                  <Button type="button" variant="link" className="h-12 px-2 text-sm" disabled={loading} onClick={() => void buildTrip(true)}>Skip, surprise me</Button>
                 </div>
+                {loading && <p role="status" className="text-center text-xs text-muted-foreground">Finding picks for your group… This usually takes 20–40 seconds.</p>}
               </div>
-              <div>
-                <span className="mb-1 block text-sm font-semibold">Interests</span>
-                <div className="flex flex-wrap gap-2" role="group" aria-label="Interests">
-                  {[...interestOptions, ...interests.filter((i) => !interestOptions.includes(i))].map((i) => {
-                    const on = interests.includes(i);
-                    return (
-                      <button key={i} type="button" aria-pressed={on} onClick={() => toggleInterest(i)}
-                        className={cn("rounded-full border px-3 py-1 text-sm font-medium transition", on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-muted/40 hover:border-ring")}>
-                        {i}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="mt-2 flex gap-2">
-                  <Input aria-label="Custom interest" placeholder="Add your own (e.g. wine tasting)" maxLength={40} value={customInterest}
-                    onChange={(e) => setCustomInterest(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addCustom(); } }} />
-                  <Button type="button" variant="outline" onClick={addCustom} disabled={!customInterest.trim()}><Plus className="size-4" />Add</Button>
-                </div>
-              </div>
-              <Field label="The vibe">
-                <Textarea rows={3} maxLength={500} placeholder="chill, BBQ, live music, some nightlife" value={form.vibe} onChange={set("vibe")} />
-              </Field>
-              <Button type="submit" variant="hero" size="lg" className="h-12 w-full text-base" disabled={loading}>
-                {loading ? <><Loader2 className="size-5 animate-spin" />Planning your trip…</> : <>Plan the trip <Sparkles className="size-5" /></>}
-              </Button>
-            </CollapsibleContent>
-          </Collapsible>
+          </div>}
+          {error && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
 
           <p className="text-center text-sm text-muted-foreground">
             Not sure where to start?{" "}

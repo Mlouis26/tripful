@@ -2,6 +2,7 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { NoObjectGeneratedError, Output, streamText } from "ai";
 import { z } from "zod";
 import type { Activity, Suggestions, TripInput } from "./trip";
+import { personalizationContext } from "./trip";
 
 function createRunIdFetch() {
   let runId: string | undefined;
@@ -21,6 +22,7 @@ const activitySchema = z.object({
   costPerPerson: z.number(),
   durationHours: z.number(),
   description: z.string(),
+  whyThisPick: z.string(),
   linkType: z.enum(["venue", "experience", "event"]),
   bookingRequired: z.boolean(),
   website: z.string().nullable(),
@@ -81,6 +83,7 @@ const schema = z.object({
       nightlyPrice: z.number(),
       sleeps: z.number(),
       whyItFits: z.string(),
+      whyThisPick: z.string(),
     }),
   ),
   activities: z.array(activitySchema),
@@ -164,7 +167,8 @@ function tripContext(input: TripInput) {
 Destination: ${input.destination}
 Dates: ${input.checkIn} to ${input.checkOut}
 Group size: ${input.people} people
-Vibe: ${input.vibe || "fun, social"}${coupleNote}`;
+Vibe: ${input.vibe || "fun, social"}${coupleNote}
+${personalizationContext(input)}`;
 }
 
 export async function generateActivities(

@@ -15,6 +15,9 @@ const inputSchema = z.object({
   returnDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   lodging: z.enum(["airbnb", "hotel", "both"]).optional(),
   interests: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+  pace: z.enum(["Relaxed", "Balanced", "Packed"]).optional(),
+  groupVibe: z.enum(["Chill", "Party", "Luxury", "Budget-friendly", "Adventurous"]).optional(),
+  notes: z.string().trim().max(500).optional(),
 });
 
 export const moreActivities = createServerFn({ method: "POST" })
