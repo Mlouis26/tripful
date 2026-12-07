@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { TripDatesPicker } from "@/components/TripDatesPicker";
 import { TripPlanner } from "@/components/TripPlanner";
 import { generateTrip } from "@/lib/trip.functions";
 import { defaultExtras, flightFormDates, interestOptions, lodgingOptions, tripTypes, type Lodging, type TripInput, type TripState, type TripType } from "@/lib/trip";
@@ -69,6 +70,7 @@ function Index() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if (!form.checkIn || !form.checkOut) return setError("Choose your check-in and check-out dates.");
     if (form.checkOut <= form.checkIn) return setError("Check-out must be after check-in.");
     if (flightDateError) {
       setPersonalizeOpen(true);
@@ -155,10 +157,7 @@ function Index() {
           <Field label="Destination">
             <Input value={form.destination} onChange={set("destination")} required maxLength={120} />
           </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Check-in"><Input type="date" value={form.checkIn} onChange={set("checkIn")} required /></Field>
-            <Field label="Check-out"><Input type="date" value={form.checkOut} onChange={set("checkOut")} required /></Field>
-          </div>
+          <TripDatesPicker checkIn={form.checkIn} checkOut={form.checkOut} onChange={(r) => setForm((f) => ({ ...f, ...r }))} />
           <Field label="People"><Input type="number" min={1} max={60} value={form.people} onChange={set("people")} required /></Field>
           {error && <p className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
           <Button type="submit" variant="hero" size="lg" className="h-12 w-full text-base" disabled={loading}>

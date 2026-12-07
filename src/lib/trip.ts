@@ -283,3 +283,9 @@ export function placeActivity(it: Itinerary, id: string, key: string, index?: nu
   next[key] = list;
   return next;
 }
+
+/** Range-calendar click rule: at least 1 night; a click on/before check-in starts over. */
+export function pickTripDate(range: { from: string; to: string }, day: string): { from: string; to: string } {
+  if (!range.from || day <= range.from) return { from: day, to: "" };
+  return { from: range.from, to: day };
+}

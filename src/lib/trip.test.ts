@@ -137,3 +137,16 @@ describe("group-suggested activities", () => {
     expect(withoutGroupActivities(withGroupActivities(base, [sub])).suggestions.activities).toEqual([]);
   });
 });
+
+import { pickTripDate } from "./trip";
+describe("trip date range picker", () => {
+  it("first click sets check-in, second sets check-out", () => {
+    expect(pickTripDate(pickTripDate({ from: "", to: "" }, "2026-12-12"), "2026-12-17")).toEqual({ from: "2026-12-12", to: "2026-12-17" });
+  });
+  it("a date before check-in becomes the new check-in and clears check-out", () => {
+    expect(pickTripDate({ from: "2026-12-12", to: "2026-12-17" }, "2026-12-10")).toEqual({ from: "2026-12-10", to: "" });
+  });
+  it("requires at least one night", () => {
+    expect(pickTripDate({ from: "2026-12-12", to: "" }, "2026-12-12")).toEqual({ from: "2026-12-12", to: "" });
+  });
+});
