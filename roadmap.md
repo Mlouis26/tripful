@@ -1,7 +1,10 @@
 # Roadmap
 
 ## Next
-- (nothing pending)
+- [ ] Phone sign-in, six-digit verification, CAPTCHA and 60-second resend
+- [ ] Account settings for verified email/phone linking and shared saved trips
+- [ ] SMS provider and Turnstile Auth configuration (needs user credentials/settings)
+- [ ] Approximate rolling limit of 3 SMS code requests per phone per hour (approved)
 
 ## Done (persistent trips)
 - [x] Private trip storage, hashed guest tokens and account ownership

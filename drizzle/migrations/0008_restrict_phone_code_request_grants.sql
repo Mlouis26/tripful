@@ -1,0 +1,1 @@
+REVOKE ALL ON public.phone_code_requests FROM PUBLIC, anon, authenticated;

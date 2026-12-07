@@ -50,6 +50,20 @@
       "when": 1796681118550,
       "tag": "0006_trip_planner_profiles",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796683588617,
+      "tag": "0007_limit_phone_sign_in_codes",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796683670744,
+      "tag": "0008_restrict_phone_code_request_grants",
+      "breakpoints": true
     }
   ]
 }

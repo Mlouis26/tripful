@@ -157,6 +157,25 @@ export type Database = {
           },
         ]
       }
+      phone_code_requests: {
+        Row: {
+          id: string
+          phone_hash: string
+          requested_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          phone_hash: string
+          requested_at?: string
+        }
+        Update: {
+          id?: string
+          phone_hash?: string
+          requested_at?: string
+        }
+        Relationships: []
+      }
       poll_items: {
         Row: {
           anonymous: boolean
