@@ -48,12 +48,14 @@ export function resendLabel(seconds: number) {
 export function phoneAuthError(error: unknown) {
   const message = error instanceof Error ? error.message : "Something went wrong. Please try again.";
   const lower = message.toLowerCase();
+  if (lower.includes("per phone number per hour")) return message;
   if (lower.includes("expired")) return "That code has expired. Request a new code and try again.";
   if (lower.includes("token") || lower.includes("otp") || lower.includes("code")) {
     if (lower.includes("rate") || lower.includes("too many")) return "Too many code requests. Wait a little before trying again.";
     if (lower.includes("invalid") || lower.includes("incorrect") || lower.includes("wrong")) return "That code isn't right. Check the 6 digits and try again.";
   }
   if (lower.includes("captcha")) return "CAPTCHA verification failed. Complete it again before resending.";
+  if (lower.includes("per phone number per hour")) return message;
   if (lower.includes("rate") || lower.includes("too many")) return "Too many code requests. Wait a little before trying again.";
   if (lower.includes("provider") || lower.includes("phone") && lower.includes("disabled")) return "Phone sign-in isn't enabled yet. Please use email or Google meanwhile.";
   return message;

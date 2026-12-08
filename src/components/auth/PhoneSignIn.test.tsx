@@ -19,7 +19,7 @@ describe("PhoneSignIn", () => {
   });
 
   it("rejects an invalid number before requesting a code", () => {
-    render(<PhoneSignIn />);
+    render(<PhoneSignIn siteKey="test-site-key" />);
     fireEvent.change(screen.getByLabelText("Phone number"), { target: { value: "123" } });
     fireEvent.click(screen.getByRole("button", { name: "Complete CAPTCHA" }));
     fireEvent.click(screen.getByRole("button", { name: "Text me a sign-in code" }));
@@ -29,7 +29,7 @@ describe("PhoneSignIn", () => {
 
   it("sends a formatted number with CAPTCHA and starts a 60-second resend wait", async () => {
     sendCode.mockResolvedValue({ ok: true });
-    render(<PhoneSignIn />);
+    render(<PhoneSignIn siteKey="test-site-key" />);
     fireEvent.change(screen.getByLabelText("Phone number"), { target: { value: "2025550125" } });
     fireEvent.click(screen.getByRole("button", { name: "Complete CAPTCHA" }));
     fireEvent.click(screen.getByRole("button", { name: "Text me a sign-in code" }));
@@ -42,7 +42,7 @@ describe("PhoneSignIn", () => {
   it("shows a clear expired-code error and preserves the entered code for correction", async () => {
     sendCode.mockResolvedValue({ ok: true });
     verifyOtp.mockResolvedValue({ error: new Error("Token has expired or is invalid") });
-    render(<PhoneSignIn />);
+    render(<PhoneSignIn siteKey="test-site-key" />);
     fireEvent.change(screen.getByLabelText("Phone number"), { target: { value: "2025550125" } });
     fireEvent.click(screen.getByRole("button", { name: "Complete CAPTCHA" }));
     fireEvent.click(screen.getByRole("button", { name: "Text me a sign-in code" }));
@@ -56,7 +56,7 @@ describe("PhoneSignIn", () => {
 
   it("surfaces the three-per-hour request limit", async () => {
     sendCode.mockResolvedValue({ ok: false, error: "Too many code requests. You can request 3 codes per phone number per hour." });
-    render(<PhoneSignIn />);
+    render(<PhoneSignIn siteKey="test-site-key" />);
     fireEvent.change(screen.getByLabelText("Phone number"), { target: { value: "2025550125" } });
     fireEvent.click(screen.getByRole("button", { name: "Complete CAPTCHA" }));
     fireEvent.click(screen.getByRole("button", { name: "Text me a sign-in code" }));

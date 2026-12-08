@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
-import { TurnstileCaptcha, turnstileSiteKey } from "@/components/auth/TurnstileCaptcha";
+import { TurnstileCaptcha } from "@/components/auth/TurnstileCaptcha";
 import { formatPhoneInput, normalizePhone, phoneAuthError, phoneCountries, phoneValidationError, RESEND_SECONDS, resendLabel, verificationCodeSchema } from "@/lib/phone";
 import { requestPhoneSignInCode } from "@/lib/phone-auth.functions";
 
@@ -34,7 +34,7 @@ export function SixDigitCodeInput({ value, onChange, disabled = false, label = "
   </InputOTP>;
 }
 
-export function PhoneSignIn({ beforeSignIn }: { beforeSignIn?: () => Promise<void> }) {
+export function PhoneSignIn({ siteKey, beforeSignIn }: { siteKey: string; beforeSignIn?: () => Promise<void> }) {
   const sendPhoneCode = useServerFn(requestPhoneSignInCode);
   const [country, setCountry] = useState<CountryCode>("US");
   const [number, setNumber] = useState("");
@@ -58,7 +58,7 @@ export function PhoneSignIn({ beforeSignIn }: { beforeSignIn?: () => Promise<voi
     const target = phone || normalizePhone(number, country);
     const validation = phone ? null : phoneValidationError(number, country);
     if (!target || validation) { setError(validation ?? "Enter a valid phone number."); return; }
-    if (!captchaToken) { setError(turnstileSiteKey ? "Complete the CAPTCHA before requesting a code." : "Phone sign-in needs CAPTCHA setup. Please use email or Google meanwhile."); return; }
+    if (!captchaToken) { setError(siteKey ? "Complete the CAPTCHA before requesting a code." : "Phone sign-in needs CAPTCHA setup. Please use email or Google meanwhile."); return; }
     setBusy(true); setError(null);
     try {
       await beforeSignIn?.();
@@ -86,14 +86,14 @@ export function PhoneSignIn({ beforeSignIn }: { beforeSignIn?: () => Promise<voi
   return <div className="mt-3">
     {stage === "phone" ? <form onSubmit={(event) => void requestCode(event)} className="space-y-3">
       <PhoneFields country={country} value={number} disabled={busy} onCountry={(next) => { setCountry(next); setNumber((current) => formatPhoneInput(current, next)); setError(null); }} onValue={(next) => { setNumber(next); setError(null); }} />
-      <TurnstileCaptcha resetKey={captchaReset} onToken={setCaptchaToken} />
+      <TurnstileCaptcha siteKey={siteKey} resetKey={captchaReset} onToken={setCaptchaToken} />
       <Button type="submit" disabled={busy || !captchaToken} className="h-11 w-full"><MessageSquareText className="size-4" />{busy ? "Sending code…" : "Text me a sign-in code"}</Button>
     </form> : <form onSubmit={(event) => void verify(event)} className="space-y-4">
       <div className="text-center"><p className="font-semibold">Enter your 6-digit code</p><p className="mt-1 break-words text-sm text-muted-foreground">Sent to {phone}</p></div>
       <SixDigitCodeInput value={code} onChange={(next) => { setCode(next); setError(null); }} disabled={busy} />
       <Button type="submit" className="h-11 w-full" disabled={busy || code.length !== 6}>{busy ? "Checking code…" : "Verify and sign in"}</Button>
       <div className="space-y-2 border-t border-border pt-3">
-        <TurnstileCaptcha resetKey={captchaReset} onToken={setCaptchaToken} />
+        <TurnstileCaptcha siteKey={siteKey} resetKey={captchaReset} onToken={setCaptchaToken} />
         <Button type="button" variant="outline" className="h-10 w-full" disabled={busy || seconds > 0 || !captchaToken} onClick={() => void requestCode()}>{resendLabel(seconds)}</Button>
         <Button type="button" variant="ghost" className="h-9 w-full" disabled={busy} onClick={() => { setStage("phone"); setPhone(""); setCode(""); setError(null); setCaptchaReset((current) => current + 1); }}><ArrowLeft className="size-4" />Change phone number</Button>
       </div>

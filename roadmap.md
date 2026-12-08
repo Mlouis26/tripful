@@ -1,10 +1,15 @@
 # Roadmap
 
 ## Next
-- [ ] Phone sign-in, six-digit verification, CAPTCHA and 60-second resend
-- [ ] Account settings for verified email/phone linking and shared saved trips
-- [ ] SMS provider and Turnstile Auth configuration (needs user credentials/settings)
-- [ ] Approximate rolling limit of 3 SMS code requests per phone per hour (approved)
+- [ ] Enable phone sign-in with an SMS provider in More → Users → Settings → Phone (user provider credentials)
+- [ ] Supply the public Turnstile site key, then enable Turnstile with its secret key in More → Users → Settings → Advanced → CAPTCHA; publish before live testing
+
+## Done (phone sign-in and account linking)
+- [x] Email/Phone choice on sign-in and Save your trip, Google preserved, country-aware formatting and validation
+- [x] Six-digit SMS verification, clear wrong/expired errors, fresh CAPTCHA per send and 60-second resend timer
+- [x] Approximate rolling limit of 3 code requests per phone per hour for sign-in and account linking; hashed server-only request records with RLS and no public policies
+- [x] Account settings for verified email/phone linking, existing guest-trip claiming reused for phone sign-in, trip RLS unchanged
+- [x] 71 regression tests; live desktop/mobile sign-in, Save your trip and signed-in Account settings checks; no real SMS sent because provider/CAPTCHA credentials are not configured
 
 ## Done (persistent trips)
 - [x] Private trip storage, hashed guest tokens and account ownership

@@ -22,6 +22,11 @@ function publicAuthClient(url: string, key: string) {
   });
 }
 
+export const getPhoneAuthConfig = createServerFn({ method: "GET" }).handler(() => ({
+  // Turnstile site keys are public by design; the secret key stays in Cloud Auth settings.
+  turnstileSiteKey: process.env["TURNSTILE_SITE_KEY"] ?? "",
+}));
+
 export const requestPhoneSignInCode = createServerFn({ method: "POST" })
   .inputValidator((input) => requestSchema.parse(input))
   .handler(async ({ data }) => {

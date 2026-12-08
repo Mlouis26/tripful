@@ -14,9 +14,7 @@ declare global {
   }
 }
 
-export const turnstileSiteKey = (import.meta.env["VITE_TURNSTILE_SITE_KEY"] as string | undefined)?.trim() ?? "";
-
-export function TurnstileCaptcha({ resetKey, onToken }: { resetKey: number; onToken: (token: string | null) => void }) {
+export function TurnstileCaptcha({ siteKey, resetKey, onToken }: { siteKey: string; resetKey: number; onToken: (token: string | null) => void }) {
   const container = useRef<HTMLDivElement>(null);
   const callback = useRef(onToken);
   const [failed, setFailed] = useState(false);
@@ -25,7 +23,7 @@ export function TurnstileCaptcha({ resetKey, onToken }: { resetKey: number; onTo
   useEffect(() => {
     setFailed(false);
     callback.current(null);
-    if (!turnstileSiteKey || !container.current) return;
+    if (!siteKey || !container.current) return;
     let disposed = false;
     let widgetId: string | undefined;
     const element = container.current;
@@ -34,7 +32,7 @@ export function TurnstileCaptcha({ resetKey, onToken }: { resetKey: number; onTo
       if (disposed || !window.turnstile) return;
       element.replaceChildren();
       widgetId = window.turnstile.render(element, {
-        sitekey: turnstileSiteKey,
+        sitekey: siteKey,
         callback: (token) => { if (!disposed) callback.current(token); },
         "expired-callback": () => { if (!disposed) callback.current(null); },
         "error-callback": () => { if (!disposed) { callback.current(null); setFailed(true); } },
@@ -69,9 +67,9 @@ export function TurnstileCaptcha({ resetKey, onToken }: { resetKey: number; onTo
       if (widgetId && window.turnstile) window.turnstile.remove(widgetId);
       element.replaceChildren();
     };
-  }, [resetKey]);
+  }, [resetKey, siteKey]);
 
-  if (!turnstileSiteKey) return <p className="rounded-md border border-border bg-muted/50 p-3 text-sm text-muted-foreground" role="note">Phone sign-in needs CAPTCHA setup. Please use email or Google meanwhile.</p>;
+  if (!siteKey) return <p className="rounded-md border border-border bg-muted/50 p-3 text-sm text-muted-foreground" role="note">Phone sign-in needs CAPTCHA setup. Please use email or Google meanwhile.</p>;
   return <div>
     <div ref={container} aria-label="Human verification" />
     {failed && <p role="alert" className="mt-2 text-sm text-destructive">CAPTCHA couldn't load. Check your connection and try again.</p>}

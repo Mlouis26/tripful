@@ -30,7 +30,7 @@ function AddEmail() {
     finally { setBusy(false); }
   }
   if (sent) return <div className="mt-3 rounded-md bg-secondary p-3 text-sm" role="status"><p className="font-semibold">Check {email.trim()}</p><p className="mt-1 text-muted-foreground">Follow every confirmation link you receive. Once verified, email sign-in will open this same account and its saved trips.</p></div>;
-  return <form onSubmit={(event) => void submit(event)} className="mt-3 space-y-2">
+  return <form noValidate onSubmit={(event) => void submit(event)} className="mt-3 space-y-2">
     <div className="flex flex-col gap-2 sm:flex-row"><Input aria-label="Email to link" type="email" autoComplete="email" placeholder="you@example.com" className="h-11" value={email} disabled={busy} onChange={(event) => { setEmail(event.target.value); setError(null); }} /><Button type="submit" className="h-11" disabled={busy}>{busy ? "Sending…" : "Add email"}</Button></div>
     <p className="text-xs text-muted-foreground">You'll confirm the address before it becomes a sign-in method.</p>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

@@ -9,6 +9,7 @@ import { lovable } from "@/integrations/lovable";
 import { claimGuestTrips } from "@/lib/persistence.functions";
 import { guestToken, setActiveTripId } from "@/lib/persistence";
 import { clearTripSnapshot } from "@/lib/trip-store";
+import { getPhoneAuthConfig } from "@/lib/phone-auth.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -70,11 +71,18 @@ export function AccountHeader() {
 
 export function SignInPrompt({ heading = "Save your trip so you can come back to it", beforeSignIn }: { heading?: string; beforeSignIn?: () => Promise<void> }) {
   const { user, ready } = useTripAuth();
+  const phoneConfig = useServerFn(getPhoneAuthConfig);
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState("");
   const [method, setMethod] = useState("email");
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    void phoneConfig().then((config) => { if (active) setTurnstileSiteKey(config.turnstileSiteKey); }).catch(() => {});
+    return () => { active = false; };
+  }, [phoneConfig]);
   async function send(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError(null);
     try {
@@ -109,7 +117,7 @@ export function SignInPrompt({ heading = "Save your trip so you can come back to
           <Button type="submit" disabled={busy} className="h-11"><Mail className="size-4" />Email me a sign-in link</Button>
         </form>}
       </TabsContent>
-      <TabsContent value="phone"><PhoneSignIn {...(beforeSignIn ? { beforeSignIn } : {})} /></TabsContent>
+      <TabsContent value="phone"><PhoneSignIn siteKey={turnstileSiteKey} {...(beforeSignIn ? { beforeSignIn } : {})} /></TabsContent>
     </Tabs>
     <Button type="button" variant="outline" disabled={busy} onClick={() => void google()} className="google-sign-in mt-4 h-11 gap-2.5 px-3 text-sm font-medium">
       <svg aria-hidden="true" className="size-[18px] shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/><path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/></svg>
