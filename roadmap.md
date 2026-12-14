@@ -4,6 +4,12 @@
 - [ ] Enable phone sign-in with an SMS provider in More → Users → Settings → Phone (user provider credentials)
 - [ ] Supply the public Turnstile site key, then enable Turnstile with its secret key in More → Users → Settings → Advanced → CAPTCHA; publish before live testing
 
+## Done (stays without invented properties)
+- [x] AI no longer generates stays; older AI-suggested stays are hidden and not counted
+- [x] Find stays card: Airbnb, Vrbo and Booking.com external searches prefilled with destination, dates, guests and editable max nightly price
+- [x] Add a listing (link, name, nightly or total price, bedrooms, beds); listing cards, group vote (auto-added for organizers), chosen listing feeds total and per-person split; estimate note
+- [x] 77 tests; live add/select/reload check. Not checked live: group voting on a listing, and whether Vrbo/Booking.com honour the price filter
+
 ## Done (phone sign-in and account linking)
 - [x] Email/Phone choice on sign-in and Save your trip, Google preserved, country-aware formatting and validation
 - [x] Six-digit SMS verification, clear wrong/expired errors, fresh CAPTCHA per send and 60-second resend timer

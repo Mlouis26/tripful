@@ -5,7 +5,7 @@ import { calcTotals, defaultExtras, plannedActivityIds, type TripState } from ".
 const trip: TripState = {
   input: { destination: "Austin, TX", checkIn: "2026-11-01", checkOut: "2026-11-03", people: 4, vibe: "" },
   suggestions: {
-    stays: [{ id: "h1", type: "hotel", name: "H", neighborhood: "N", nightlyPrice: 200, whyItFits: "", sleeps: 4 }],
+    stays: [{ id: "h1", source: "user", name: "H", nightlyPrice: 200 }],
     activities: [{ id: "a1", name: "BBQ", category: "Food", costPerPerson: 50, description: "", durationHours: 2 }],
   },
   selectedStayId: null, selectedActivityIds: [], extras: defaultExtras, groomFree: false,

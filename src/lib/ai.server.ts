@@ -74,20 +74,7 @@ async function verifySites<T extends { website: string | null }>(list: T[]): Pro
   return Promise.all(list.map(async (a) => ({ ...a, website: await reachable(a.website) })));
 }
 
-const schema = z.object({
-  stays: z.array(
-    z.object({
-      type: z.enum(["airbnb", "hotel"]),
-      name: z.string(),
-      neighborhood: z.string(),
-      nightlyPrice: z.number(),
-      sleeps: z.number(),
-      whyItFits: z.string(),
-      whyThisPick: z.string(),
-    }),
-  ),
-  activities: z.array(activitySchema),
-});
+const schema = z.object({ activities: z.array(activitySchema) });
 
 export class AiError extends Error {
   constructor(message: string, public status: number) {
@@ -113,7 +100,7 @@ function occasionOf(input: TripInput) {
       : input.tripType === "couples"
         ? "a couples trip — the group is made up of couples"
         : "a group trip with friends";
-  const coupleNote = input.tripType === "couples" ? " One bed per couple for stays, and keep activities couple-friendly." : "";
+  const coupleNote = input.tripType === "couples" ? " Keep activities couple-friendly." : "";
   return { occasion, coupleNote };
 }
 
@@ -200,26 +187,19 @@ ${ACTIVITY_RULE} Keep description to one or two short sentences and mention how 
 }
 
 export async function generateSuggestions(input: TripInput): Promise<Suggestions> {
-  const wantA = (input.lodging ?? "both") !== "hotel";
-  const wantH = (input.lodging ?? "both") !== "airbnb";
-  const lodgingAsk = [
-    wantA ? `exactly 4 stays of type "airbnb" (whole houses or large rentals sleeping at least ${input.people}; nightlyPrice is for the whole house)` : "",
-    wantH ? `exactly 4 stays of type "hotel" (nightlyPrice is the total for enough rooms for the whole group, assuming 2 per room; real hotels where possible)` : "",
-  ].filter(Boolean).join(" and ");
-
   const prompt = `${tripContext(input)}
 Budget per person: ${input.budget ? `$${input.budget} total` : "not specified"}
 Flying in from: ${input.origins?.length ? input.origins.map((o) => `${o.city} (${o.travelers})`).join(", ") : "not specified"}
 Flights: arrive ${input.departDate || input.checkIn}, leave ${input.returnDate || input.checkOut}
 
-Return ${lodgingAsk}. Use real, well-known neighborhoods. Return no other stay types.
-Then return 10 activities. ${interestRule(input)}
+Return 10 activities. Do not suggest lodging. ${interestRule(input)}
 ${ACTIVITY_RULE}
-Keep whyItFits and description to one or two short, punchy sentences. All prices in USD, realistic estimates.`;
+Keep description to one or two short, punchy sentences. All prices in USD, realistic estimates.`;
 
   const parsed = await run(schema, prompt);
   return {
-    stays: parsed.stays.filter((s) => (s.type === "airbnb" ? wantA : wantH)).map((s, i) => ({ ...s, id: `s${i}` })),
+    // Stays are never AI-generated: people find them through external searches and add real listings.
+    stays: [],
     activities: (await verifySites(parsed.activities)).map((a, i) => ({ ...a, id: `a${i}` })),
   };
 }

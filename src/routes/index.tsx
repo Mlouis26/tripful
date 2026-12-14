@@ -25,9 +25,9 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       { title: "Tripful — plan the group trip in minutes" },
-      { name: "description", content: "Bachelor or bachelorette party, couples escape or friends' getaway — AI-picked stays, activities and a live per-person cost split." },
+      { name: "description", content: "Bachelor or bachelorette party, couples escape or friends' getaway — stay searches, AI-picked activities and a live per-person cost split." },
       { property: "og:title", content: "Tripful" },
-      { property: "og:description", content: "AI-picked stays, activities and a live per-person cost split for any group trip." },
+      { property: "og:description", content: "Stay searches, AI-picked activities and a live per-person cost split for any group trip." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],

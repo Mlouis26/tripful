@@ -1,5 +1,5 @@
 // Group voting: pure helpers shared by the group page and tests.
-import { guessLinkType, OVERLOAD_HOURS, placeActivity, plannedActivityIds, slotHours, slotKey, slots, tripDays, type TripState } from "./trip";
+import { guessLinkType, OVERLOAD_HOURS, placeActivity, plannedActivityIds, slotHours, slotKey, slots, tripDays, userStays, type TripState } from "./trip";
 import type { PaymentRow, PaymentSettings } from "./payments";
 import type { Activity } from "./trip";
 
@@ -93,9 +93,9 @@ export function applyLocks(state: TripState, polls: Pick<PollView, "kind" | "ref
   const locked = polls.filter((p) => p.locked);
   let next: TripState = { ...state };
   for (const p of locked.filter((p) => p.kind === "stay")) {
-    const stay = state.suggestions.stays.find((s) => s.id === p.refId);
+    const stay = userStays(state.suggestions.stays).find((s) => s.id === p.refId);
     if (!stay) continue;
-    next = { ...next, selectedStayId: stay.id, stayPicks: { ...(next.stayPicks ?? {}), [stay.type]: stay.id } };
+    next = { ...next, selectedStayId: stay.id };
   }
   const days = tripDays(state.input);
   for (const p of locked.filter((p) => p.kind === "activity")) {

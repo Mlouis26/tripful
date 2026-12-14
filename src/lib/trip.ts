@@ -31,12 +31,12 @@ export function surpriseTripInput(input: TripInput): TripInput {
 export function personalizationContext(input: TripInput): string {
   const pace = input.pace ?? "Balanced";
   return [
-    `Budget per person for the whole trip: ${input.budget != null ? `$${input.budget} USD` : "Flexible"}. ${input.budget != null ? "Prioritize affordable lodging and activities within this total after allowing for food, drinks, transport and flights; each stay is an alternative, not an additional expense. Do not claim a budget fit you cannot support; flag trade-offs if the budget is unrealistic." : "Offer a realistic mix of price points."}`,
+    `Budget per person for the whole trip: ${input.budget != null ? `$${input.budget} USD` : "Flexible"}. ${input.budget != null ? "Prioritize affordable activities within this total after allowing for lodging, food, drinks, transport and flights. Do not claim a budget fit you cannot support; flag trade-offs if the budget is unrealistic." : "Offer a realistic mix of price points."}`,
     `Interests: ${input.interests?.join(", ") || "A varied mix of local favorites"}.`,
     `Pace: ${pace}. ${pace === "Relaxed" ? "Favor shorter, low-effort activities, nearby venues and ample downtime." : pace === "Packed" ? "Favor a varied, active selection with more experiences and efficient travel between venues." : "Balance activities with downtime and manageable travel."}`,
     `Group vibe: ${input.groupVibe ?? (input.vibe || "Chill")}.`,
     input.notes ? `Additional group preferences (must-dos, dietary needs, things to avoid): ${input.notes}` : "",
-    `For every stay and activity, whyThisPick must be one short sentence referencing a specific selected interest or the stated budget (Flexible if no budget), with a concrete reason this option fits. Respect dietary needs and things to avoid. Do not invent user preferences.`,
+    `For every activity, whyThisPick must be one short sentence referencing a specific selected interest or the stated budget (Flexible if no budget), with a concrete reason this option fits. Respect dietary needs and things to avoid. Do not invent user preferences.`,
   ].filter(Boolean).join("\n");
 }
 
@@ -80,11 +80,6 @@ export function plannedActivityIds(state: Pick<TripState, "selectedActivityIds" 
   return [...new Set([...state.selectedActivityIds, ...Object.values(state.itinerary ?? {}).flat()])];
 }
 
-export function wantsLodging(input: TripInput, type: "airbnb" | "hotel") {
-  const l = input.lodging ?? "both";
-  return l === "both" || l === type;
-}
-
 export type TripType = "bachelor" | "group" | "couples";
 
 export const tripTypes = [
@@ -117,16 +112,76 @@ export function flightFormDates(
   return { enabled, depart, ret, error };
 }
 
+/** A place to stay. Only listings a person added (source "user") are shown or counted; Tripful never invents properties. */
 export type Stay = {
   id: string;
-  type: "airbnb" | "hotel";
   name: string;
-  neighborhood: string;
   nightlyPrice: number;
-  whyItFits: string;
-  sleeps: number;
+  source?: "user" | undefined;
+  /** The listing page the user pasted. */
+  url?: string | undefined;
+  /** Set when the user entered a total for the whole stay instead of a nightly price. */
+  totalPrice?: number | undefined;
+  bedrooms?: number | undefined;
+  beds?: number | undefined;
+  // Legacy AI-suggested fields from older snapshots; never displayed.
+  type?: "airbnb" | "hotel" | undefined;
+  neighborhood?: string | undefined;
+  whyItFits?: string | undefined;
+  sleeps?: number | undefined;
   whyThisPick?: string | undefined;
 };
+
+/** Drops AI-suggested stays saved by older trips. */
+export const userStays = (stays: Stay[]): Stay[] => stays.filter((s) => s.source === "user");
+export const stayCost = (stay: Stay, nights: number): number => stay.totalPrice ?? stay.nightlyPrice * nights;
+
+export type ListingForm = { url: string; name: string; price: string; priceType: "night" | "total"; bedrooms: string; beds: string };
+
+/** Validates the "Add a listing" form and turns it into a stay. */
+export function buildListing(f: ListingForm, nights: number, id: string): { ok: true; stay: Stay } | { ok: false; error: string } {
+  const url = f.url.trim();
+  const name = f.name.trim();
+  const price = Number(f.price);
+  const bedrooms = Number(f.bedrooms);
+  const beds = Number(f.beds);
+  if (!isHttpUrl(url) || url.length > 2000) return { ok: false, error: "Paste the full listing link, starting with https://" };
+  if (!name || name.length > 120) return { ok: false, error: "Enter the listing name (up to 120 characters)." };
+  if (!f.price.trim() || !Number.isFinite(price) || price <= 0 || price > 1000000) return { ok: false, error: "Enter the price shown on the listing." };
+  if (!f.bedrooms.trim() || !Number.isInteger(bedrooms) || bedrooms < 0 || bedrooms > 100) return { ok: false, error: "Enter the number of bedrooms (0 for a studio)." };
+  if (!f.beds.trim() || !Number.isInteger(beds) || beds < 1 || beds > 200) return { ok: false, error: "Enter the number of beds." };
+  const total = f.priceType === "total";
+  return { ok: true, stay: { id, source: "user", url, name, bedrooms, beds, nightlyPrice: total ? Math.round(price / Math.max(1, nights)) : price, ...(total ? { totalPrice: price } : {}) } };
+}
+
+/** Starting point for the nightly price cap: about 40% of the whole group's budget, spread over the nights. */
+export function defaultMaxNightly(input: Pick<TripInput, "budget" | "people" | "checkIn" | "checkOut">): number | null {
+  if (!input.budget) return null;
+  const nights = Math.max(1, nightsBetween(input.checkIn, input.checkOut));
+  return Math.max(50, Math.round((input.budget * Math.max(1, input.people) * 0.4) / nights / 10) * 10);
+}
+
+export type StaySearch = { site: "Airbnb" | "Vrbo" | "Booking.com"; href: string };
+
+/** External searches prefilled with the trip; nothing here names a specific property. */
+export function staySearchLinks(input: Pick<TripInput, "destination" | "checkIn" | "checkOut" | "people" | "lodging">, maxNightly?: number | null): StaySearch[] {
+  const guests = String(Math.max(1, Math.floor(input.people || 1)));
+  const max = maxNightly && maxNightly > 0 ? String(Math.round(maxNightly)) : null;
+  const airbnb = new URLSearchParams({ checkin: input.checkIn, checkout: input.checkOut, adults: guests, ...(max ? { price_max: max } : {}) });
+  const vrbo = new URLSearchParams({ destination: input.destination, startDate: input.checkIn, endDate: input.checkOut, adults: guests });
+  if (max) { vrbo.append("price", "0"); vrbo.append("price", max); }
+  const booking = new URLSearchParams({
+    ss: input.destination, checkin: input.checkIn, checkout: input.checkOut, group_adults: guests,
+    no_rooms: String(Math.max(1, Math.ceil(Number(guests) / 2))), selected_currency: "USD", ...(max ? { nflt: `price=USD-min-${max}-1` } : {}),
+  });
+  const all: StaySearch[] = [
+    { site: "Airbnb", href: `https://www.airbnb.com/s/${encodeURIComponent(input.destination)}/homes?${airbnb}` },
+    { site: "Vrbo", href: `https://www.vrbo.com/search?${vrbo}` },
+    { site: "Booking.com", href: `https://www.booking.com/searchresults.html?${booking}` },
+  ];
+  const l = input.lodging ?? "both";
+  return all.filter((x) => l === "both" || (l === "hotel" ? x.site === "Booking.com" : x.site !== "Booking.com"));
+}
 
 export type LinkKind = "venue" | "experience" | "event";
 
@@ -209,6 +264,8 @@ export type TripState = {
   itinerary?: Itinerary | undefined;
   /** The chosen rental and chosen hotel, so totals can be compared; selectedStayId is the one counted. */
   stayPicks?: { airbnb?: string | null; hotel?: string | null } | undefined;
+  /** Nightly price cap used in the stay searches; missing = suggested from the budget, null = no cap. */
+  maxNightly?: number | null | undefined;
 };
 
 export const defaultExtras: Extras = {
@@ -229,8 +286,8 @@ export function calcTotals(state: Pick<TripState, "input" | "suggestions" | "sel
   const people = Math.max(1, Math.floor(input.people || 1));
   const nights = nightsBetween(input.checkIn, input.checkOut);
   const days = Math.max(1, nights);
-  const stay = suggestions.stays.find((s) => s.id === state.selectedStayId);
-  const lodging = stay ? stay.nightlyPrice * nights : 0;
+  const stay = userStays(suggestions.stays).find((s) => s.id === state.selectedStayId);
+  const lodging = stay ? stayCost(stay, nights) : 0;
   const activities = suggestions.activities
     .filter((a) => plannedActivityIds(state).includes(a.id))
     .reduce((sum, a) => sum + a.costPerPerson, 0) * people;
@@ -240,22 +297,6 @@ export function calcTotals(state: Pick<TripState, "input" | "suggestions" | "sel
   const total = lodging + activities + food + drinks + transport;
   const payers = state.groomFree && people > 1 ? people - 1 : people;
   return { nights, people, lodging, activities, food, drinks, transport, total, perPerson: total / payers, payers };
-}
-
-export function stayLink(stay: Stay, input: TripInput): string {
-  const where = `${stay.neighborhood}, ${input.destination}`;
-  if (stay.type === "airbnb") {
-    const p = new URLSearchParams({ checkin: input.checkIn, checkout: input.checkOut, adults: String(input.people) });
-    return `https://www.airbnb.com/s/${encodeURIComponent(where)}/homes?${p}`;
-  }
-  const p = new URLSearchParams({
-    ss: `${stay.name}, ${where}`,
-    checkin: input.checkIn,
-    checkout: input.checkOut,
-    group_adults: String(input.people),
-    no_rooms: String(Math.max(1, Math.ceil(input.people / 2))),
-  });
-  return `https://www.booking.com/searchresults.html?${p}`;
 }
 
 export function flightLink(origin: Origin, input: TripInput): string {
@@ -271,10 +312,12 @@ export const usd = (n: number) =>
 /** Plain-text picture of the current trip, handed to the assistant so it can talk about real numbers. */
 export function describeTrip(state: TripState): string {
   const t = calcTotals(state);
-  const stay = state.suggestions.stays.find((s) => s.id === state.selectedStayId);
+  const listings = userStays(state.suggestions.stays);
+  const stay = listings.find((s) => s.id === state.selectedStayId);
+  const listed = (s: Stay) => `${s.name} (${s.bedrooms ?? "?"} bedrooms, ${s.beds ?? "?"} beds, ${s.totalPrice ? `${usd(s.totalPrice)} total` : `${usd(s.nightlyPrice)}/night`}, price entered by the group)`;
   const planned = plannedActivityIds(state);
   const picked = state.suggestions.activities.filter((a) => planned.includes(a.id));
-  const others = state.suggestions.stays.filter((s) => s.id !== state.selectedStayId);
+  const others = listings.filter((s) => s.id !== state.selectedStayId);
   const unpicked = state.suggestions.activities.filter((a) => !planned.includes(a.id));
   return [
     `Trip type: ${tripTypeLabel(state.input.tripType)}`,
@@ -287,12 +330,12 @@ export function describeTrip(state: TripState): string {
     state.input.origins?.length
       ? `Flying from: ${state.input.origins.map((o) => `${o.city} (${o.travelers})`).join(", ")}; depart ${state.input.departDate || state.input.checkIn}, return ${state.input.returnDate || state.input.checkOut}`
       : "",
-    `Selected stay: ${stay ? `${stay.name} (${stay.type}, ${stay.neighborhood}, ${usd(stay.nightlyPrice)}/night)` : "none yet"}`,
+    `Selected stay: ${stay ? listed(stay) : "none yet"}`,
     `Selected activities: ${picked.length ? picked.map((a) => `${a.name} (${a.category}, ${usd(a.costPerPerson)}/person)`).join(", ") : "none yet"}`,
     `Extras: food ${usd(state.extras.foodPerPersonPerDay)}/person/day, drinks ${usd(state.extras.drinksPerPersonPerDay)}/person/day, transport ${usd(state.extras.transportPerPerson)}/person`,
     `Free share toggle: ${state.groomFree ? "on" : "off"}`,
     `Totals: stay ${usd(t.lodging)}, activities ${usd(t.activities)}, food ${usd(t.food)}, drinks ${usd(t.drinks)}, transport ${usd(t.transport)} — grand total ${usd(t.total)}, per person ${usd(t.perPerson)} across ${t.payers} payer${t.payers === 1 ? "" : "s"}`,
-    `Other stays on offer: ${others.map((s) => `${s.name} (${s.type}, ${s.neighborhood}, ${usd(s.nightlyPrice)}/night)`).join("; ") || "none"}`,
+    `Other listings the group added: ${others.map(listed).join("; ") || "none"}`,
     `Activities not picked yet: ${unpicked.map((a) => `${a.name} (${a.category}, ${usd(a.costPerPerson)}/person)`).join("; ") || "none"}`,
   ]
     .filter(Boolean)

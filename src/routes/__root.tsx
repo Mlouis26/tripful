@@ -81,7 +81,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Tripful" },
-      { name: "description", content: "Plan any group trip: AI-picked stays, activities and a live per-person cost splitter." },
+      { name: "description", content: "Plan any group trip: stay searches, AI-picked activities and a live per-person cost splitter." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],

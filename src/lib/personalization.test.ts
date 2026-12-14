@@ -31,8 +31,8 @@ describe("personalized trip generation", () => {
   it("passes dietary needs and things to avoid into generation", () => {
     expect(personalizationContext(input)).toContain("Vegetarian meals; avoid clubs");
   });
-  it("requires a reason grounded in interests or budget for every stay and activity", () => {
-    expect(personalizationContext(input)).toContain("For every stay and activity, whyThisPick");
+  it("requires a reason grounded in interests or budget for every activity", () => {
+    expect(personalizationContext(input)).toContain("For every activity, whyThisPick");
     expect(personalizationContext(input)).toContain("referencing a specific selected interest or the stated budget");
   });
   it("skip uses balanced, flexible defaults without losing where and when", () => {

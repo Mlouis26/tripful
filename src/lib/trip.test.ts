@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calcTotals, flightFormDates, nightsBetween, tripTypeLabel, type TripState } from "./trip";
+import { buildListing, calcTotals, defaultMaxNightly, stayCost, staySearchLinks, userStays, flightFormDates, nightsBetween, tripTypeLabel, type TripState } from "./trip";
 
 describe("home flight dates", () => {
   const trip = { checkIn: "2026-12-10", checkOut: "2026-12-13" };
@@ -30,7 +30,7 @@ describe("home flight dates", () => {
 const base: TripState = {
   input: { destination: "Austin, TX", checkIn: "2026-11-06", checkOut: "2026-11-09", people: 5, vibe: "" },
   suggestions: {
-    stays: [{ id: "s1", type: "airbnb", name: "A", neighborhood: "N", nightlyPrice: 500, whyItFits: "", sleeps: 8 }],
+    stays: [{ id: "s1", source: "user", name: "A", nightlyPrice: 500, bedrooms: 4, beds: 8, url: "https://www.airbnb.com/rooms/1" }],
     activities: [
       { id: "a1", name: "BBQ", category: "food", costPerPerson: 40, description: "" },
       { id: "a2", name: "Boat", category: "outdoors", costPerPerson: 100, description: "" },
@@ -148,5 +148,58 @@ describe("trip date range picker", () => {
   });
   it("requires at least one night", () => {
     expect(pickTripDate({ from: "2026-12-12", to: "" }, "2026-12-12")).toEqual({ from: "2026-12-12", to: "" });
+  });
+});
+
+describe("stays", () => {
+  const form = { url: "https://www.airbnb.com/rooms/123", name: "Lake house", price: "450", priceType: "night" as const, bedrooms: "4", beds: "6" };
+  it("never shows or counts an AI-suggested stay from an older trip", () => {
+    const old = { id: "s0", type: "airbnb" as const, name: "Invented", neighborhood: "N", nightlyPrice: 900, whyItFits: "", sleeps: 8 };
+    const state = { ...base, suggestions: { ...base.suggestions, stays: [old] }, selectedStayId: "s0" };
+    expect(userStays(state.suggestions.stays)).toEqual([]);
+    expect(calcTotals(state).lodging).toBe(0);
+  });
+  it("uses the chosen listing's nightly price in the total and per-person split", () => {
+    const r = buildListing(form, 3, "u1");
+    if (!r.ok) throw new Error(r.error);
+    const t = calcTotals({ ...base, suggestions: { stays: [r.stay], activities: [] }, selectedStayId: "u1", selectedActivityIds: [] });
+    expect(t.lodging).toBe(1350);
+    expect(t.perPerson).toBe(270);
+  });
+  it("uses a listing's total price as entered", () => {
+    const r = buildListing({ ...form, price: "2000", priceType: "total" }, 3, "u2");
+    if (!r.ok) throw new Error(r.error);
+    expect(stayCost(r.stay, 3)).toBe(2000);
+    expect(r.stay.nightlyPrice).toBe(667);
+  });
+  it("rejects a listing without a real link, name, price, bedrooms or beds", () => {
+    expect(buildListing({ ...form, url: "airbnb" }, 3, "x").ok).toBe(false);
+    expect(buildListing({ ...form, url: "javascript:alert(1)" }, 3, "x").ok).toBe(false);
+    expect(buildListing({ ...form, name: " " }, 3, "x").ok).toBe(false);
+    expect(buildListing({ ...form, price: "0" }, 3, "x").ok).toBe(false);
+    expect(buildListing({ ...form, bedrooms: "" }, 3, "x").ok).toBe(false);
+    expect(buildListing({ ...form, beds: "0" }, 3, "x").ok).toBe(false);
+  });
+  it("prefills Airbnb, Vrbo and Booking.com searches with destination, dates, guests and max nightly price", () => {
+    const [a, v, b] = staySearchLinks(base.input, 400).map((l) => new URL(l.href));
+    expect(a!.pathname).toContain("Austin%2C%20TX");
+    expect(Object.fromEntries(a!.searchParams)).toEqual({ checkin: "2026-11-06", checkout: "2026-11-09", adults: "5", price_max: "400" });
+    expect(v!.hostname).toBe("www.vrbo.com");
+    expect(v!.searchParams.get("destination")).toBe("Austin, TX");
+    expect(v!.searchParams.get("startDate")).toBe("2026-11-06");
+    expect(v!.searchParams.get("endDate")).toBe("2026-11-09");
+    expect(v!.searchParams.get("adults")).toBe("5");
+    expect(v!.searchParams.getAll("price")).toEqual(["0", "400"]);
+    expect(b!.searchParams.get("ss")).toBe("Austin, TX");
+    expect(b!.searchParams.get("checkin")).toBe("2026-11-06");
+    expect(b!.searchParams.get("group_adults")).toBe("5");
+    expect(b!.searchParams.get("nflt")).toBe("price=USD-min-400-1");
+  });
+  it("leaves the price filter out when there is no cap and follows the lodging choice", () => {
+    expect(staySearchLinks(base.input, null)[0]!.href).not.toContain("price_max");
+    expect(staySearchLinks({ ...base.input, lodging: "hotel" }).map((l) => l.site)).toEqual(["Booking.com"]);
+    expect(staySearchLinks({ ...base.input, lodging: "airbnb" }).map((l) => l.site)).toEqual(["Airbnb", "Vrbo"]);
+    expect(defaultMaxNightly({ ...base.input, budget: 1500 })).toBe(1000);
+    expect(defaultMaxNightly(base.input)).toBeNull();
   });
 });

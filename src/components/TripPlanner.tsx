@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
-import { BedDouble, Building2, CalendarDays, Check, Clock, ExternalLink, Globe, Loader2, MapPin, RefreshCw, Share2, Sparkles, Star, Ticket, Users, Moon, Crown, Plane, Vote, Wand2 } from "lucide-react";
+import { CalendarDays, Check, Clock, ExternalLink, Globe, Loader2, MapPin, RefreshCw, Share2, Sparkles, Star, Ticket, Users, Moon, Crown, Plane, Vote, Wand2 } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { DraggableActivity, ItineraryBoard, ItineraryDnd, SlotPicker } from "@/components/Itinerary";
 import { toast } from "sonner";
@@ -12,11 +12,12 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { saveTripSnapshot } from "@/lib/trip-store";
 import {
-  activityLinks, calcTotals, flightLink, placeActivity, plannedActivityIds, slots, stayLink, usd, tripTypeLabel, wantsLodging,
-  type Activity, type Itinerary, type Stay, type TripState,
+  activityLinks, calcTotals, flightLink, placeActivity, plannedActivityIds, slots, usd, tripTypeLabel,
+  type Activity, type Itinerary, type TripState,
 } from "@/lib/trip";
 import { moreActivities, saveTrip, specialRequest } from "@/lib/trip.functions";
 import { InviteGroup } from "@/components/InviteGroup";
+import { StaysSection } from "@/components/Stays";
 import type { PollKind } from "@/lib/group";
 
 /** Present on a group trip: lets the organizer turn options into poll items. */
@@ -73,22 +74,6 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
   const { input, suggestions } = state;
   const itinerary = state.itinerary ?? {};
   const planned = plannedActivityIds(state);
-
-  // Chosen rental + chosen hotel (older trips only have selectedStayId).
-  const selectedStay = suggestions.stays.find((s) => s.id === state.selectedStayId);
-  const picks = state.stayPicks ?? (selectedStay ? { [selectedStay.type]: selectedStay.id } : {});
-  const altTotals = (id: string | null | undefined) => (id ? calcTotals({ ...state, selectedStayId: id }) : null);
-  const rentalT = altTotals(picks.airbnb);
-  const hotelT = altTotals(picks.hotel);
-
-  const pickStay = (s: Stay) =>
-    setState((st) => {
-      const cur = st.stayPicks ?? picks;
-      const on = cur[s.type] === s.id;
-      const nextPicks = { ...cur, [s.type]: on ? null : s.id };
-      const other = nextPicks[s.type === "airbnb" ? "hotel" : "airbnb"] ?? null;
-      return { ...st, stayPicks: nextPicks, selectedStayId: on ? (st.selectedStayId === s.id ? other : st.selectedStayId) : s.id };
-    });
 
   const setItinerary = (next: Itinerary) =>
     setState((s) => {
@@ -201,9 +186,6 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
       />
     </DraggableActivity>
   );
-  const airbnbs = suggestions.stays.filter((s) => s.type === "airbnb");
-  const hotels = suggestions.stays.filter((s) => s.type === "hotel");
-
   return (
     <div className="pb-48">
       <header className="mx-auto max-w-5xl px-4 pt-8">
@@ -238,7 +220,7 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
           </div>
         </div>
         <p className="mt-4 rounded-xl bg-secondary px-4 py-2 text-sm text-secondary-foreground">
-          All prices are AI-generated <strong>estimates</strong> — check live rates before booking.
+          All prices are <strong>estimates</strong> and may change on the booking site — check live rates before booking.
         </p>
       </header>
 
@@ -266,10 +248,13 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
         </Section>
       )}
 
-      <LodgingSections
-        airbnbs={wantsLodging(input, "airbnb") ? airbnbs : []}
-        hotels={wantsLodging(input, "hotel") ? hotels : []}
-        render={(s) => <StayCard key={s.id} stay={s} state={state} picked={picks[s.type] === s.id} counted={state.selectedStayId === s.id} nights={t.nights} onSelect={() => pickStay(s)} extra={<VoteButton vote={vote} kind="stay" refId={s.id} label={s.name} />} />}
+      <StaysSection
+        state={state}
+        nights={t.nights}
+        readOnly={readOnly}
+        update={(fn) => setState(fn)}
+        onAdded={vote?.canAdd ? (s) => vote.add("stay", s.id, s.name) : undefined}
+        voteButton={vote ? (s) => <VoteButton vote={vote} kind="stay" refId={s.id} label={s.name} /> : undefined}
       />
 
       <ItineraryDnd itinerary={itinerary} activities={suggestions.activities} onChange={setItinerary}>
@@ -376,24 +361,7 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
               <div className="font-display text-3xl font-extrabold text-sunset">{usd(t.perPerson)}</div>
             </div>
           </div>
-          {rentalT && hotelT ? (
-            <div className="mt-2 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Compare lodging">
-              {([["airbnb", "Rental", picks.airbnb, rentalT], ["hotel", "Hotel", picks.hotel, hotelT]] as const).map(([k, lbl, id, tt]) => (
-                <button
-                  key={k}
-                  type="button"
-                  role="radio"
-                  aria-checked={state.selectedStayId === id}
-                  onClick={() => setState((s) => ({ ...s, selectedStayId: id ?? null }))}
-                  className={cn("rounded-xl border px-3 py-1.5 text-left text-xs transition", state.selectedStayId === id ? "border-sunset bg-ink-foreground/10" : "border-ink-foreground/20 opacity-75")}
-                >
-                  <span className="font-semibold">{lbl}</span> · {usd(tt.total)} · {usd(tt.perPerson)}/pp
-                </button>
-              ))}
-            </div>
-          ) : (
-            !state.selectedStayId && <p className="mt-1 text-xs opacity-75">Pick a stay to include lodging.</p>
-          )}
+          {!t.lodging && <p className="mt-1 text-xs opacity-75">Add a listing and choose it to include lodging.</p>}
         </div>
       </div>
     </div>
@@ -406,38 +374,6 @@ function Section({ title, icon, children }: { title: string; icon: React.ReactNo
       <h2 className="flex items-center gap-2 text-2xl font-extrabold">{icon}{title}</h2>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">{children}</div>
     </section>
-  );
-}
-
-function StayCard({ stay, state, nights, picked, counted, onSelect, extra }: { stay: Stay; state: TripState; nights: number; picked: boolean; counted: boolean; onSelect: () => void; extra?: React.ReactNode }) {
-  const on = picked;
-  return (
-    <div className={cn("flex flex-col rounded-2xl border-2 bg-card p-4 shadow-card transition", counted ? "border-primary" : on ? "border-ring" : "border-transparent")}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="text-lg font-bold leading-tight">{stay.name}</h3>
-          <p className="text-sm text-muted-foreground">{stay.neighborhood}{stay.type === "airbnb" ? ` · sleeps ${stay.sleeps}` : ""}</p>
-        </div>
-        <div className="shrink-0 text-right">
-          <div className="font-bold">~{usd(stay.nightlyPrice)}</div>
-          <div className="text-xs text-muted-foreground">/night est.</div>
-        </div>
-      </div>
-      <p className="mt-2 flex-1 text-sm">{stay.whyItFits}</p>
-      {stay.whyThisPick && <p className="mt-2 text-sm text-muted-foreground"><span className="font-semibold text-primary">Why this pick: </span>{stay.whyThisPick}</p>}
-      <p className="mt-2 text-xs text-muted-foreground">≈ {usd(stay.nightlyPrice * nights)} for {nights} nights</p>
-      <div className="mt-3 flex gap-2">
-        <Button onClick={onSelect} variant={on ? "default" : "outline"} className="flex-1 rounded-full">
-          {on ? <><Check className="size-4" />{counted ? "Selected" : "Picked to compare"}</> : "Select"}
-        </Button>
-        <Button asChild variant="ghost" className="rounded-full">
-          <a href={stayLink(stay, state.input)} target="_blank" rel="noreferrer">
-            {stay.type === "airbnb" ? "Airbnb" : "Booking"}<ExternalLink className="size-4" />
-          </a>
-        </Button>
-      </div>
-      {extra && <div className="mt-2">{extra}</div>}
-    </div>
   );
 }
 
@@ -460,23 +396,6 @@ function groupBy(list: Activity[]): [string, Activity[]][] {
     m.set(k, [...(m.get(k) ?? []), a]);
   }
   return [...m.entries()];
-}
-
-function LodgingSections({ airbnbs, hotels, render }: { airbnbs: Stay[]; hotels: Stay[]; render: (s: Stay) => React.ReactNode }) {
-  const both = airbnbs.length > 0 && hotels.length > 0;
-  const col = (title: string, icon: React.ReactNode, list: Stay[]) => (
-    <div>
-      <h2 className="flex items-center gap-2 text-2xl font-extrabold">{icon}{title}</h2>
-      <div className={cn("mt-4 grid gap-3", !both && "sm:grid-cols-2")}>{list.map(render)}</div>
-    </div>
-  );
-  return (
-    <section className={cn("mx-auto mt-10 grid max-w-5xl gap-10 px-4", both && "lg:grid-cols-2 lg:gap-6")}>
-      {airbnbs.length > 0 && col("Whole-house rentals", <BedDouble className="size-5" />, airbnbs)}
-      {hotels.length > 0 && col("Hotels", <Building2 className="size-5" />, hotels)}
-      {both && <p className="text-sm text-muted-foreground lg:col-span-2">Pick one of each to compare totals in the bar below.</p>}
-    </section>
-  );
 }
 
 const linkIcon = { map: MapPin, web: Globe, reviews: Star } as const;
