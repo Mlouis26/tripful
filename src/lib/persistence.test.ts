@@ -37,3 +37,15 @@ describe("trip persistence", () => {
     expect(guestOwnsTrip({ ...row, is_shared: true }, "correct-hash")).toBe(false);
   });
 });
+describe("set plans persistence", () => {
+  const plan = { id: "p1", name: "Music festival", day: "2027-01-14", start: "14:00", end: "23:00", place: "Zilker Park", costPerPerson: 120 };
+  it("round-trips set plans in the form and in the generated trip", () => {
+    const draft: DraftSnapshot = { ...draftFixture, setPlans: [plan], trip: draftFixture.trip && { ...draftFixture.trip, input: { ...draftFixture.trip.input, setPlans: [plan] } } };
+    const loaded = draftSchema.parse(JSON.parse(JSON.stringify(draft)));
+    expect(loaded.setPlans).toEqual([plan]);
+    expect(loaded.trip?.input.setPlans).toEqual([plan]);
+  });
+  it("still loads drafts saved before set plans existed", () => {
+    expect(draftSchema.parse(JSON.parse(JSON.stringify(draftFixture))).setPlans).toBeUndefined();
+  });
+});

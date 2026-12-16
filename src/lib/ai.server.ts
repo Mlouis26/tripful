@@ -2,7 +2,7 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { NoObjectGeneratedError, Output, streamText } from "ai";
 import { z } from "zod";
 import type { Activity, Suggestions, TripInput } from "./trip";
-import { personalizationContext } from "./trip";
+import { personalizationContext, setPlansContext } from "./trip";
 
 function createRunIdFetch() {
   let runId: string | undefined;
@@ -155,7 +155,7 @@ Destination: ${input.destination}
 Dates: ${input.checkIn} to ${input.checkOut}
 Group size: ${input.people} people
 Vibe: ${input.vibe || "fun, social"}${coupleNote}
-${personalizationContext(input)}`;
+${personalizationContext(input)}${setPlansContext(input) ? `\n${setPlansContext(input)}` : ""}`;
 }
 
 export async function generateActivities(

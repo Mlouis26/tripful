@@ -4,6 +4,13 @@
 - [ ] Enable phone sign-in with an SMS provider in More → Users → Settings → Phone (user provider credentials)
 - [ ] Supply the public Turnstile site key, then enable Turnstile with its secret key in More → Users → Settings → Advanced → CAPTCHA; publish before live testing
 
+## Done (set plans)
+- [x] "Already have plans?" on step 2: add, edit, remove set plans (what, day, starts/ends, optional place and cost per person); kept by "Skip, surprise me"
+- [x] Itinerary: "SET PLAN · LOCKED" cards with "Edit plan"; covered slots are blocked for drag, the Add to itinerary menu, the Move menu and auto-placed locked picks
+- [x] Set plans passed to initial suggestions, regenerate, more-like-this, special requests and the assistant; cost per person in total and split
+- [x] Saved, restored, shared and shown read-only; end-before-start error with an "Ends after midnight" switch; plans outside changed trip dates are flagged, not dropped
+- [x] 91 tests; live check of form, surprise-me, blocked menu and drag, edit, refresh and shared read-only view. Not checked live: the date-change warning, the group page, the assistant
+
 ## Done (stays without invented properties)
 - [x] AI no longer generates stays; older AI-suggested stays are hidden and not counted
 - [x] Find stays card: Airbnb, Vrbo and Booking.com external searches prefilled with destination, dates, guests and editable max nightly price

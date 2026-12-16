@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
-import { CalendarDays, Check, Clock, ExternalLink, Globe, Loader2, MapPin, RefreshCw, Share2, Sparkles, Star, Ticket, Users, Moon, Crown, Plane, Vote, Wand2 } from "lucide-react";
+import { AlertTriangle, CalendarDays, Check, Clock, ExternalLink, Globe, Loader2, Lock, MapPin, RefreshCw, Share2, Sparkles, Star, Ticket, Users, Moon, Crown, Plane, Vote, Wand2 } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
-import { DraggableActivity, ItineraryBoard, ItineraryDnd, SlotPicker } from "@/components/Itinerary";
+import { BLOCKED_MESSAGE, DraggableActivity, ItineraryBoard, ItineraryDnd, SlotPicker } from "@/components/Itinerary";
+import { SetPlanDialog, planSummary } from "@/components/SetPlans";
 import { toast } from "sonner";
 import assistantMark from "@/assets/assistant-mark.png";
 import { Button } from "@/components/ui/button";
@@ -12,8 +13,8 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { saveTripSnapshot } from "@/lib/trip-store";
 import {
-  activityLinks, calcTotals, flightLink, placeActivity, plannedActivityIds, slots, usd, tripTypeLabel,
-  type Activity, type Itinerary, type TripState,
+  activityLinks, calcTotals, flightLink, placeActivity, plannedActivityIds, setPlanSlots, slots, splitSetPlans, tripDays, usd, tripTypeLabel,
+  type Activity, type Itinerary, type SetPlan, type TripState,
 } from "@/lib/trip";
 import { moreActivities, saveTrip, specialRequest } from "@/lib/trip.functions";
 import { InviteGroup } from "@/components/InviteGroup";
@@ -75,12 +76,34 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
   const itinerary = state.itinerary ?? {};
   const planned = plannedActivityIds(state);
 
-  const setItinerary = (next: Itinerary) =>
+  const blocked = useMemo(() => setPlanSlots(input), [input]);
+  const outsidePlans = splitSetPlans(input).outside;
+  const days = tripDays(input);
+  const [planTarget, setPlanTarget] = useState<SetPlan | "new" | null>(null);
+  const savePlan = (p: SetPlan) => {
+    setState((s) => {
+      const list = s.input.setPlans ?? [];
+      return { ...s, input: { ...s.input, setPlans: list.some((x) => x.id === p.id) ? list.map((x) => (x.id === p.id ? p : x)) : [...list, p] } };
+    });
+    setPlanTarget(null);
+  };
+  const removePlan = (id: string) => {
+    setState((s) => ({ ...s, input: { ...s.input, setPlans: (s.input.setPlans ?? []).filter((x) => x.id !== id) } }));
+    setPlanTarget(null);
+  };
+
+  const setItinerary = (next: Itinerary) => {
+    // Last line of defence: nothing new goes into a slot a set plan covers, whatever path asked for it.
+    if (Object.keys(next).some((k) => blocked[k] && (next[k] ?? []).some((id) => !(itinerary[k] ?? []).includes(id)))) {
+      toast.message(BLOCKED_MESSAGE);
+      return;
+    }
     setState((s) => {
       const placed = new Set(Object.values(next).flat());
       const removed = Object.values(s.itinerary ?? {}).flat().filter((id) => !placed.has(id));
       return { ...s, itinerary: next, selectedActivityIds: s.selectedActivityIds.filter((id) => !removed.includes(id)) };
     });
+  };
   const placeOf = (id: string) => {
     const key = Object.keys(itinerary).find((k) => itinerary[k]?.includes(id));
     if (!key) return null;
@@ -257,7 +280,7 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
         voteButton={vote ? (s) => <VoteButton vote={vote} kind="stay" refId={s.id} label={s.name} /> : undefined}
       />
 
-      <ItineraryDnd itinerary={itinerary} activities={suggestions.activities} onChange={setItinerary}>
+      <ItineraryDnd itinerary={itinerary} activities={suggestions.activities} blocked={blocked} onChange={setItinerary}>
         <section className="mx-auto mt-10 max-w-5xl px-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
@@ -311,13 +334,35 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
               <h2 className="flex items-center gap-2 text-2xl font-extrabold"><CalendarDays className="size-5" />Itinerary</h2>
               <p className="text-sm text-muted-foreground">Drag to reorder or move between days. Everything here counts toward the total.</p>
             </div>
-            <Button variant="outline" className="rounded-full" onClick={() => share("itinerary")} disabled={saving}>
-              <Share2 className="size-4" />Share itinerary
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {!readOnly && (
+                <Button variant="outline" className="rounded-full" onClick={() => setPlanTarget("new")}>
+                  <Lock className="size-4" />Add a set plan
+                </Button>
+              )}
+              <Button variant="outline" className="rounded-full" onClick={() => share("itinerary")} disabled={saving}>
+                <Share2 className="size-4" />Share itinerary
+              </Button>
+            </div>
           </div>
-          <div className="mt-4"><ItineraryBoard state={state} onChange={setItinerary} /></div>
+          {outsidePlans.length > 0 && (
+            <div role="alert" className="mt-4 rounded-2xl border-2 border-destructive/40 bg-destructive/10 p-3 text-sm">
+              <p className="flex items-center gap-1.5 font-semibold text-destructive"><AlertTriangle className="size-4" />{outsidePlans.length === 1 ? "A set plan is" : "Some set plans are"} outside the trip dates</p>
+              <p className="mt-1 text-muted-foreground">Not shown on the itinerary or counted in the total until the day is fixed.</p>
+              <ul className="mt-2 space-y-1.5">
+                {outsidePlans.map((p) => (
+                  <li key={p.id} className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="min-w-0 break-words"><strong>{p.name}</strong> · {planSummary(p, days)}</span>
+                    {!readOnly && <Button size="sm" variant="outline" className="h-9 rounded-full" onClick={() => setPlanTarget(p)}>Edit plan</Button>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div className="mt-4"><ItineraryBoard state={state} onChange={setItinerary} onEditPlan={readOnly ? undefined : setPlanTarget} /></div>
         </section>
       </ItineraryDnd>
+      {!readOnly && <SetPlanDialog target={planTarget} days={days} onSave={savePlan} onRemove={removePlan} onClose={() => setPlanTarget(null)} />}
 
       <section className="mx-auto mt-10 max-w-5xl px-4">
         <h2 className="text-2xl font-extrabold">Other estimates</h2>
@@ -348,6 +393,7 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
             <span>Food {usd(t.food)}</span>
             <span>Drinks {usd(t.drinks)}</span>
             <span>Transport {usd(t.transport)}</span>
+            {t.setPlans > 0 && <span>Set plans {usd(t.setPlans)}</span>}
           </div>
           <div className="mt-1 flex items-end justify-between gap-4">
             <div>

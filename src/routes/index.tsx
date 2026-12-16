@@ -10,8 +10,9 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { TripDatesPicker } from "@/components/TripDatesPicker";
 import { TripPlanner } from "@/components/TripPlanner";
+import { SetPlansEditor } from "@/components/SetPlans";
 import { generateTrip } from "@/lib/trip.functions";
-import { defaultExtras, flightFormDates, groupVibeOptions, interestOptions, lodgingOptions, paceOptions, surpriseTripInput, tripTypes, usd, type GroupVibe, type Lodging, type Pace, type TripInput, type TripState, type TripType } from "@/lib/trip";
+import { defaultExtras, flightFormDates, groupVibeOptions, interestOptions, lodgingOptions, paceOptions, surpriseTripInput, tripDays, tripTypes, usd, type GroupVibe, type Lodging, type Pace, type SetPlan, type TripInput, type TripState, type TripType } from "@/lib/trip";
 import { clearTripSnapshot, loadTripSnapshot } from "@/lib/trip-store";
 import { cn } from "@/lib/utils";
 import { SignInPrompt, useTripAuth } from "@/components/TripAuth";
@@ -76,6 +77,10 @@ function Index() {
   // null = follow trip check-in / check-out
   const [departDate, setDepartDate] = useState<string | null>(null);
   const [returnDate, setReturnDate] = useState<string | null>(null);
+  const [setPlans, setSetPlans] = useState<SetPlan[]>([]);
+  const [planOpen, setPlanOpen] = useState(false);
+  const days = tripDays(form);
+  const outsidePlans = setPlans.filter((p) => !days.includes(p.day));
   useEffect(() => {
     if (!auth.ready || booted.current) return;
     booted.current = true;
@@ -88,7 +93,7 @@ function Index() {
           if (!saved) { setRestoreError("This trip isn't available to this account or browser. Sign in to its account, or start a new trip."); return; }
           setDraftId(id); setActiveTripId(id);
           setForm(saved.form); setStep(saved.step); setFlexible(saved.flexible); setInterests(saved.interests); setCustomInterest(saved.customInterest);
-          setOrigins(saved.origins); setDepartDate(saved.departDate); setReturnDate(saved.returnDate); setTrip(saved.trip);
+          setOrigins(saved.origins); setDepartDate(saved.departDate); setReturnDate(saved.returnDate); setTrip(saved.trip); setSetPlans(saved.setPlans ?? saved.trip?.input.setPlans ?? []);
         } else if (!search.new) {
           const legacy = loadTripSnapshot();
           if (legacy) setTrip(legacy);
@@ -100,7 +105,7 @@ function Index() {
     // The validated identity, not the User object's reference, controls restoration.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auth.ready, auth.user?.id, search.new, search.resume]);
-  const snapshot: DraftSnapshot = { form, step, flexible, interests, customInterest, origins, departDate, returnDate, trip };
+  const snapshot: DraftSnapshot = { form, step, flexible, interests, customInterest, origins, departDate, returnDate, trip, setPlans };
   const autosave = useTripAutosave(snapshot, restored, draftId);
   const navigate = Route.useNavigate();
   useEffect(() => {
@@ -118,6 +123,8 @@ function Index() {
     if (!form.checkIn || !form.checkOut) return setError("Choose your check-in and check-out dates.");
     if (form.checkOut <= form.checkIn) return setError("Check-out must be after check-in.");
     if (!skip && flightDateError) return setError(flightDateError);
+    if (planOpen) return setError("Save or cancel the set plan you're editing first.");
+    if (outsidePlans.length) return setError(`“${outsidePlans[0]?.name}” is outside your trip dates. Change its day or remove it under “Already have plans?”.`);
     const cleanOrigins = origins
       .filter((o) => o.city.trim())
       .map((o) => ({ city: o.city.trim(), travelers: Math.max(1, Math.floor(Number(o.travelers) || 1)) }));
@@ -135,6 +142,7 @@ function Index() {
       lodging: form.lodging,
       interests: customInterest.trim() && interests.length < 20 && !interests.some((i) => i.toLowerCase() === customInterest.trim().toLowerCase()) ? [...interests, customInterest.trim()] : interests,
       ...(cleanOrigins.length ? { origins: cleanOrigins, departDate: depart, returnDate: ret } : {}),
+      ...(setPlans.length ? { setPlans } : {}),
     };
     const input = skip ? surpriseTripInput(personalized) : personalized;
     setLoading(true);
@@ -162,7 +170,7 @@ function Index() {
 
   if (restoreError) return <main className="mx-auto max-w-xl px-4 py-12"><p role="alert">{restoreError}</p><div className="mt-4 flex gap-2"><Button asChild><Link to="/" search={{ new: true }}>Start a new trip</Link></Button><Button asChild variant="outline"><Link to="/auth">Sign in</Link></Button></div></main>;
   if (!restored) return <main className="mx-auto max-w-xl px-4 py-12"><p role="status">Loading your trip…</p></main>;
-  if (trip) return <main className="min-h-screen"><div className="mx-auto max-w-5xl px-4 pt-3"><SaveIndicator status={autosave.status} retry={autosave.flush} /><SignInPrompt beforeSignIn={autosave.flush} /></div><TripPlanner initial={trip} onChange={setTrip} onReset={() => { clearTripSnapshot(); setTrip(null); }} /></main>;
+  if (trip) return <main className="min-h-screen"><div className="mx-auto max-w-5xl px-4 pt-3"><SaveIndicator status={autosave.status} retry={autosave.flush} /><SignInPrompt beforeSignIn={autosave.flush} /></div><TripPlanner initial={trip} onChange={(t) => { setTrip(t); setSetPlans(t.input.setPlans ?? []); }} onReset={() => { clearTripSnapshot(); setTrip(null); }} /></main>;
 
   return (
     <main className="min-h-screen">
@@ -229,6 +237,11 @@ function Index() {
             <Input className="h-12" value={form.destination} onChange={set("destination")} required maxLength={120} />
           </Field>
           <TripDatesPicker checkIn={form.checkIn} checkOut={form.checkOut} onChange={(r) => setForm((f) => ({ ...f, ...r }))} />
+          {outsidePlans.length > 0 && (
+            <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {outsidePlans.length === 1 ? `Your set plan “${outsidePlans[0]?.name}” is` : `${outsidePlans.length} of your set plans are`} now outside these dates. Nothing was removed: change the dates back, or fix the day in the next step.
+            </p>
+          )}
           <Field label="People"><Input className="h-12" type="number" min={1} max={60} value={form.people} onChange={set("people")} required /></Field>
           <Button type="submit" variant="hero" size="lg" className="h-12 w-full text-base">
             Next <ArrowRight className="size-5" />
@@ -272,6 +285,7 @@ function Index() {
               <Field label="Anything else we should know?">
                 <Textarea rows={3} maxLength={500} placeholder="Optional: must-dos, dietary needs, things to avoid…" value={form.vibe} onChange={set("vibe")} />
               </Field>
+              <SetPlansEditor plans={setPlans} days={days} onChange={setSetPlans} onEditingChange={setPlanOpen} />
               <div className="border-t border-border pt-5">
                 <span className="mb-2 block text-sm font-semibold">Lodging type</span>
                 <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Lodging type">
@@ -309,6 +323,7 @@ function Index() {
                 <p className="text-sm text-muted-foreground">{flexible ? "Flexible budget" : `${usd(form.budget)} / person`} · {form.pace} pace · {form.groupVibe} · {lodgingOptions.find((l) => l.id === form.lodging)?.label}</p>
                 <p className="text-sm text-muted-foreground">{[...interests, ...(customInterest.trim() && !interests.includes(customInterest.trim()) ? [customInterest.trim()] : [])].join(" · ") || "A mix of local favorites"}</p>
                 {form.vibe.trim() && <p className="break-words text-sm text-muted-foreground">{form.vibe.trim()}</p>}
+                {setPlans.length > 0 && <p className="break-words text-sm text-muted-foreground">Set plans: {setPlans.map((p) => p.name).join(" · ")}</p>}
                 {hasFlights && <p className="text-sm text-muted-foreground">Flying from {origins.filter((o) => o.city.trim()).map((o) => `${o.city} (${o.travelers || 1})`).join(" · ")}</p>}
                 <div className="flex flex-wrap items-center gap-2">
                   <Button type="submit" variant="hero" size="lg" className="h-12 min-w-0 flex-1 px-5 text-base" disabled={loading}>

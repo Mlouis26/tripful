@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { TripState } from "./trip";
+import { setPlanSchema } from "./persistence";
 
 const inputSchema = z.object({
   destination: z.string().trim().min(1).max(120),
@@ -18,6 +19,7 @@ const inputSchema = z.object({
   pace: z.enum(["Relaxed", "Balanced", "Packed"]).optional(),
   groupVibe: z.enum(["Chill", "Party", "Luxury", "Budget-friendly", "Adventurous"]).optional(),
   notes: z.string().trim().max(500).optional(),
+  setPlans: z.array(setPlanSchema).max(20).optional(),
 });
 
 export const moreActivities = createServerFn({ method: "POST" })

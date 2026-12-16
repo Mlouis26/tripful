@@ -44,3 +44,14 @@ describe("group voting", () => {
     expect(t.activities).toBe(200);
   });
 });
+
+describe("locked picks and set plans", () => {
+  it("never auto-places a locked activity in a slot covered by a set plan", () => {
+    const state: TripState = {
+      input: { destination: "Austin, TX", checkIn: "2027-01-13", checkOut: "2027-01-14", people: 4, vibe: "", setPlans: [{ id: "p", name: "Festival", day: "2027-01-13", start: "08:00", end: "16:00" }] },
+      suggestions: { stays: [], activities: [{ id: "a1", name: "Tacos", category: "Food", costPerPerson: 10, description: "", durationHours: 1 }] },
+      selectedStayId: null, selectedActivityIds: [], extras: { foodPerPersonPerDay: 0, drinksPerPersonPerDay: 0, transportPerPerson: 0 }, groomFree: false,
+    };
+    expect(applyLocks(state, [{ kind: "activity", refId: "a1", locked: true }]).itinerary).toEqual({ "0:evening": ["a1"] });
+  });
+});

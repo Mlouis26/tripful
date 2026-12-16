@@ -15,7 +15,8 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { AlertTriangle, CalendarPlus, GripVertical, X } from "lucide-react";
+import { AlertTriangle, CalendarPlus, GripVertical, Lock, X } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -30,6 +31,8 @@ import {
   OVERLOAD_HOURS,
   placeActivity,
   removeFromItinerary,
+  setPlanSlots,
+  setPlanTime,
   slotHours,
   slotKey,
   slots,
@@ -37,8 +40,11 @@ import {
   usd,
   type Activity,
   type Itinerary,
+  type SetPlan,
   type TripState,
 } from "@/lib/trip";
+
+export const BLOCKED_MESSAGE = "That time is taken by a set plan. Pick another slot.";
 
 const dayLabel = (iso: string) =>
   new Date(iso + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
@@ -48,11 +54,14 @@ const hrs = (h: number) => `${Math.round(h * 10) / 10}h`;
 export function ItineraryDnd({
   itinerary,
   activities,
+  blocked,
   onChange,
   children,
 }: {
   itinerary: Itinerary;
   activities: Activity[];
+  /** Slots covered by a set plan; nothing can be dropped there. */
+  blocked?: Record<string, unknown> | undefined;
   onChange: (it: Itinerary) => void;
   children: React.ReactNode;
 }) {
@@ -69,6 +78,7 @@ export function ItineraryDnd({
     const over = e.over?.data.current as { slot?: string; activityId?: string } | undefined;
     if (!id || !over?.slot) return;
     if (over.activityId === id) return;
+    if (blocked?.[over.slot]) { toast.message(BLOCKED_MESSAGE); return; }
     const target = itinerary[over.slot] ?? [];
     // Dropped on a card: take its place (works for reorders up or down after removal).
     const index = over.activityId ? target.indexOf(over.activityId) : undefined;
@@ -110,6 +120,7 @@ export function SlotPicker({
   variant?: "outline" | "ghost" | "default";
 }) {
   const days = tripDays(state.input);
+  const blocked = setPlanSlots(state.input);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -123,8 +134,8 @@ export function SlotPicker({
             {i > 0 && <DropdownMenuSeparator />}
             <DropdownMenuLabel>Day {i + 1} · {dayLabel(d)}</DropdownMenuLabel>
             {slots.map((s) => (
-              <DropdownMenuItem key={s.id} onSelect={() => onPick(slotKey(i, s.id))}>
-                Add to Day {i + 1}, {s.label}
+              <DropdownMenuItem key={s.id} disabled={!!blocked[slotKey(i, s.id)]} onSelect={() => onPick(slotKey(i, s.id))}>
+                {blocked[slotKey(i, s.id)] ? <><Lock className="size-3.5" />Day {i + 1}, {s.label} · set plan</> : <>Add to Day {i + 1}, {s.label}</>}
               </DropdownMenuItem>
             ))}
           </div>
@@ -138,15 +149,19 @@ export function ItineraryBoard({
   state,
   onChange,
   readOnly = false,
+  onEditPlan,
 }: {
   state: TripState;
   onChange?: (it: Itinerary) => void;
   readOnly?: boolean;
+  /** Shown as "Edit plan" on set-plan cards; leave out for read-only viewers. */
+  onEditPlan?: ((p: SetPlan) => void) | undefined;
 }) {
   const days = tripDays(state.input);
   const [tab, setTab] = useState(0);
   const it = state.itinerary ?? {};
   const acts = state.suggestions.activities;
+  const blocked = setPlanSlots(state.input);
   return (
     <div>
       <div className="flex gap-2 overflow-x-auto pb-2 md:hidden" role="tablist" aria-label="Trip days">
@@ -171,6 +186,13 @@ export function ItineraryBoard({
                 const key = slotKey(i, s.id);
                 const ids = (it[key] ?? []).filter((id) => acts.some((a) => a.id === id));
                 const h = slotHours(ids, acts);
+                const plans = blocked[key];
+                if (plans) {
+                  const body = { label: s.label, plans, ids, acts, onEditPlan: readOnly ? undefined : onEditPlan };
+                  return readOnly || !onChange
+                    ? <LockedSlot key={key} {...body} />
+                    : <DroppableLockedSlot key={key} {...body} slot={key} state={state} onChange={onChange} />;
+                }
                 return readOnly ? (
                   <SlotShell key={key} label={s.label} hours={h}>
                     {ids.map((id) => <ItemBody key={id} a={acts.find((a) => a.id === id)!} />)}
@@ -205,6 +227,59 @@ function SlotShell({ label, hours, children, dropRef, over }: { label: string; h
   );
 }
 
+function SetPlanCard({ plan, first, onEdit }: { plan: SetPlan; first: boolean; onEdit?: (() => void) | undefined }) {
+  return (
+    <div className="rounded-lg border-2 border-primary bg-secondary p-2 text-secondary-foreground">
+      <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-primary"><Lock className="size-3" />Set plan · Locked</p>
+      <p className="break-words text-sm font-semibold">{plan.name}</p>
+      <p className="break-words text-xs">
+        {first ? setPlanTime(plan) : `Continues · ${setPlanTime(plan)}`}
+        {plan.place ? ` · ${plan.place}` : ""}
+        {first && plan.costPerPerson != null ? ` · ${usd(plan.costPerPerson)}/pp` : ""}
+      </p>
+      {onEdit && <Button type="button" size="sm" variant="outline" className="mt-1.5 h-9 rounded-full bg-card" onClick={onEdit}>Edit plan</Button>}
+    </div>
+  );
+}
+
+type LockedProps = {
+  label: string; plans: { plan: SetPlan; first: boolean }[]; ids: string[]; acts: Activity[];
+  onEditPlan?: ((p: SetPlan) => void) | undefined;
+};
+
+/** A slot covered by a set plan: shows the plan, takes no new activities. */
+function LockedSlot({ label, plans, ids, acts, onEditPlan, dropRef, over, children }: LockedProps & { dropRef?: (el: HTMLElement | null) => void; over?: boolean; children?: React.ReactNode }) {
+  return (
+    <div ref={dropRef} className={cn("min-h-16 rounded-xl border-2 p-2 transition", over ? "border-destructive bg-destructive/10" : "border-primary/40 bg-secondary/40")}>
+      <div className="mb-1 flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        <span>{label}</span>
+        <span className="inline-flex items-center gap-1"><Lock className="size-3" />{over ? "Taken by a set plan" : "Blocked"}</span>
+      </div>
+      <div className="space-y-1.5">
+        {plans.map(({ plan, first }) => <SetPlanCard key={plan.id} plan={plan} first={first} onEdit={onEditPlan ? () => onEditPlan(plan) : undefined} />)}
+        {ids.length > 0 && (
+          <p className="flex items-center gap-1 rounded-lg bg-destructive/10 px-2 py-1 text-xs text-destructive">
+            <AlertTriangle className="size-3.5 shrink-0" />Overlaps the set plan. Move or remove:
+          </p>
+        )}
+        {children ?? ids.map((id) => <div key={id} className="rounded-lg bg-muted/60 p-1.5"><ItemBody a={acts.find((a) => a.id === id)!} /></div>)}
+      </div>
+    </div>
+  );
+}
+
+/** Editable version: still a drop target so a drop here is refused instead of landing in a neighbouring slot. */
+function DroppableLockedSlot({ slot, state, onChange, ...body }: LockedProps & { slot: string; state: TripState; onChange: (it: Itinerary) => void }) {
+  const { setNodeRef, isOver } = useDroppable({ id: `slot:${slot}`, data: { slot } });
+  return (
+    <LockedSlot {...body} dropRef={setNodeRef} over={isOver}>
+      <SortableContext items={body.ids.map((id) => `it:${id}`)} strategy={verticalListSortingStrategy}>
+        {body.ids.map((id) => <SortableItem key={id} a={body.acts.find((a) => a.id === id)!} slot={slot} state={state} onChange={onChange} />)}
+      </SortableContext>
+    </LockedSlot>
+  );
+}
+
 function ItemBody({ a }: { a: Activity }) {
   return (
     <div className="min-w-0 flex-1">
@@ -231,6 +306,7 @@ function EditableSlot({ slot, label, hours, ids, acts, state, onChange }: { slot
 function SortableItem({ a, slot, state, onChange }: { a: Activity; slot: string; state: TripState; onChange: (it: Itinerary) => void }) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: `it:${a.id}`, data: { slot, activityId: a.id } });
   const it = state.itinerary ?? {};
+  const blocked = setPlanSlots(state.input);
   return (
     <div
       ref={setNodeRef}
@@ -250,8 +326,8 @@ function SortableItem({ a, slot, state, onChange }: { a: Activity; slot: string;
             <div key={d}>
               <DropdownMenuLabel>Day {i + 1}</DropdownMenuLabel>
               {slots.map((s) => (
-                <DropdownMenuItem key={s.id} onSelect={() => onChange(placeActivity(it, a.id, slotKey(i, s.id)))}>
-                  Move to Day {i + 1}, {s.label}
+                <DropdownMenuItem key={s.id} disabled={!!blocked[slotKey(i, s.id)]} onSelect={() => onChange(placeActivity(it, a.id, slotKey(i, s.id)))}>
+                  {blocked[slotKey(i, s.id)] ? <><Lock className="size-3.5" />Day {i + 1}, {s.label} · set plan</> : <>Move to Day {i + 1}, {s.label}</>}
                 </DropdownMenuItem>
               ))}
             </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildListing, calcTotals, defaultMaxNightly, stayCost, staySearchLinks, userStays, flightFormDates, nightsBetween, tripTypeLabel, type TripState } from "./trip";
+import { buildListing, buildSetPlan, calcTotals, emptySetPlanForm, setPlanSlots, setPlanTime, setPlansContext, splitSetPlans, surpriseTripInput, type SetPlan, defaultMaxNightly, stayCost, staySearchLinks, userStays, flightFormDates, nightsBetween, tripTypeLabel, type TripState } from "./trip";
 
 describe("home flight dates", () => {
   const trip = { checkIn: "2026-12-10", checkOut: "2026-12-13" };
@@ -201,5 +201,71 @@ describe("stays", () => {
     expect(staySearchLinks({ ...base.input, lodging: "airbnb" }).map((l) => l.site)).toEqual(["Airbnb", "Vrbo"]);
     expect(defaultMaxNightly({ ...base.input, budget: 1500 })).toBe(1000);
     expect(defaultMaxNightly(base.input)).toBeNull();
+  });
+});
+
+describe("set plans", () => {
+  const input = { destination: "Austin, TX", checkIn: "2027-01-13", checkOut: "2027-01-16", people: 4, vibe: "" };
+  const days = tripDays(input);
+  const form = { ...emptySetPlanForm("2027-01-14"), name: " Music festival ", start: "14:00", end: "23:00" };
+  const festival: SetPlan = { id: "p1", name: "Music festival", day: "2027-01-14", start: "14:00", end: "23:00", place: "Zilker Park", costPerPerson: 120 };
+  const dinner: SetPlan = { id: "p2", name: "Dinner booking", day: "2027-01-15", start: "19:00", end: "21:00" };
+
+  it("needs a name, a day inside the trip, and both times", () => {
+    expect(buildSetPlan({ ...form, name: " " }, days, "x").ok).toBe(false);
+    expect(buildSetPlan({ ...form, day: "2027-01-20" }, days, "x").ok).toBe(false);
+    expect(buildSetPlan({ ...form, day: "" }, days, "x").ok).toBe(false);
+    expect(buildSetPlan({ ...form, start: "" }, days, "x").ok).toBe(false);
+    expect(buildSetPlan({ ...form, end: "" }, days, "x").ok).toBe(false);
+    expect(buildSetPlan(form, days, "x")).toEqual({ ok: true, plan: { id: "x", name: "Music festival", day: "2027-01-14", start: "14:00", end: "23:00" } });
+  });
+  it("keeps optional place and cost only when given", () => {
+    expect(buildSetPlan({ ...form, place: "Zilker Park", cost: "120" }, days, "x")).toMatchObject({ ok: true, plan: { place: "Zilker Park", costPerPerson: 120 } });
+    expect(buildSetPlan({ ...form, cost: "-5" }, days, "x").ok).toBe(false);
+  });
+  it("rejects an end time before the start unless it is marked as ending after midnight", () => {
+    expect(buildSetPlan({ ...form, start: "20:00", end: "01:00" }, days, "x").ok).toBe(false);
+    expect(buildSetPlan({ ...form, start: "20:00", end: "20:00" }, days, "x").ok).toBe(false);
+    expect(buildSetPlan({ ...form, start: "20:00", end: "01:00", endsNextDay: true }, days, "x")).toMatchObject({ ok: true, plan: { endsNextDay: true } });
+    expect(buildSetPlan({ ...form, start: "20:00", end: "22:00", endsNextDay: true }, days, "x").ok).toBe(false);
+  });
+  it("a 2 PM to 11 PM plan blocks the afternoon and the evening of its day only", () => {
+    expect(Object.keys(setPlanSlots({ ...input, setPlans: [festival] })).sort()).toEqual(["1:afternoon", "1:evening"]);
+  });
+  it("lists plans in a slot in time order", () => {
+    const drinks: SetPlan = { id: "p3", name: "Drinks", day: "2027-01-15", start: "17:30", end: "18:30" };
+    expect(setPlanSlots({ ...input, setPlans: [dinner, drinks] })["2:evening"]?.map((x) => x.plan.name)).toEqual(["Drinks", "Dinner booking"]);
+  });
+  it("a late night that ends by 5 AM stays in that evening; a longer one blocks the next morning", () => {
+    const late = { ...dinner, start: "22:00", end: "02:00", endsNextDay: true };
+    expect(Object.keys(setPlanSlots({ ...input, setPlans: [late] }))).toEqual(["2:evening"]);
+    expect(Object.keys(setPlanSlots({ ...input, setPlans: [{ ...late, end: "09:00" }] })).sort()).toEqual(["2:evening", "3:morning"]);
+  });
+  it("adds the cost per person to the total and the per-person split", () => {
+    const state: TripState = { input: { ...input, setPlans: [festival, dinner] }, suggestions: { stays: [], activities: [] }, selectedStayId: null, selectedActivityIds: [], extras: { foodPerPersonPerDay: 0, drinksPerPersonPerDay: 0, transportPerPerson: 0 }, groomFree: false };
+    const t = calcTotals(state);
+    expect(t.setPlans).toBe(480);
+    expect(t.total).toBe(480);
+    expect(t.perPerson).toBe(120);
+  });
+  it("keeps a plan left outside changed trip dates, flagged and not counted", () => {
+    const moved = { ...input, checkIn: "2027-02-01", checkOut: "2027-02-04", setPlans: [festival] };
+    expect(splitSetPlans(moved)).toEqual({ active: [], outside: [festival] });
+    expect(setPlanSlots(moved)).toEqual({});
+    expect(setPlansContext(moved)).toBe("");
+  });
+  it("tells the AI the plan's own details and to plan around it without inventing anything", () => {
+    const text = setPlansContext({ ...input, setPlans: [festival] });
+    expect(text).toContain('"Music festival" on 2027-01-14 (day 2 of the trip), 14:00 to 23:00, at "Zilker Park", $120 per person');
+    expect(text).toContain("do not suggest anything that overlaps their times");
+    expect(text).toContain("never invent");
+    expect(setPlansContext(input)).toBe("");
+  });
+  it("Skip, surprise me keeps set plans", () => {
+    expect(surpriseTripInput({ ...input, interests: ["Food"], setPlans: [festival] }).setPlans).toEqual([festival]);
+  });
+  it("shows times the way people read them", () => {
+    expect(setPlanTime(festival)).toBe("2 PM – 11 PM");
+    expect(setPlanTime({ start: "19:30", end: "01:00", endsNextDay: true })).toBe("7:30 PM – 1 AM (next day)");
   });
 });

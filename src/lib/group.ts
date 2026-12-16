@@ -1,5 +1,5 @@
 // Group voting: pure helpers shared by the group page and tests.
-import { guessLinkType, OVERLOAD_HOURS, placeActivity, plannedActivityIds, slotHours, slotKey, slots, tripDays, userStays, type TripState } from "./trip";
+import { guessLinkType, OVERLOAD_HOURS, placeActivity, plannedActivityIds, setPlanSlots, slotHours, slotKey, slots, tripDays, userStays, type TripState } from "./trip";
 import type { PaymentRow, PaymentSettings } from "./payments";
 import type { Activity } from "./trip";
 
@@ -102,7 +102,10 @@ export function applyLocks(state: TripState, polls: Pick<PollView, "kind" | "ref
     const act = state.suggestions.activities.find((a) => a.id === p.refId);
     if (!act || plannedActivityIds(next).includes(act.id)) continue;
     const it = next.itinerary ?? {};
-    const keys = days.flatMap((_, d) => slots.map((s) => slotKey(d, s.id)));
+    // Slots covered by a set plan are never filled automatically.
+    const covered = setPlanSlots(state.input);
+    const all = days.flatMap((_, d) => slots.map((s) => slotKey(d, s.id)));
+    const keys = all.some((k) => !covered[k]) ? all.filter((k) => !covered[k]) : all;
     const key =
       keys.find((k) => slotHours(it[k] ?? [], state.suggestions.activities) + (act.durationHours ?? 0) <= OVERLOAD_HOURS) ??
       keys[keys.length - 1] ?? slotKey(0, "evening");
