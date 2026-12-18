@@ -219,15 +219,21 @@ describe("set plans", () => {
     expect(buildSetPlan({ ...form, end: "" }, days, "x").ok).toBe(false);
     expect(buildSetPlan(form, days, "x")).toEqual({ ok: true, plan: { id: "x", name: "Music festival", day: "2027-01-14", start: "14:00", end: "23:00" } });
   });
+  it("uses separate messages for a missing start and a missing end", () => {
+    expect(buildSetPlan({ ...form, start: "" }, days, "x")).toEqual({ ok: false, error: "Choose when it starts." });
+    expect(buildSetPlan({ ...form, end: "" }, days, "x")).toEqual({ ok: false, error: "Choose when it ends." });
+  });
   it("keeps optional place and cost only when given", () => {
     expect(buildSetPlan({ ...form, place: "Zilker Park", cost: "120" }, days, "x")).toMatchObject({ ok: true, plan: { place: "Zilker Park", costPerPerson: 120 } });
     expect(buildSetPlan({ ...form, cost: "-5" }, days, "x").ok).toBe(false);
   });
-  it("rejects an end time before the start unless it is marked as ending after midnight", () => {
-    expect(buildSetPlan({ ...form, start: "20:00", end: "01:00" }, days, "x").ok).toBe(false);
-    expect(buildSetPlan({ ...form, start: "20:00", end: "20:00" }, days, "x").ok).toBe(false);
+  it("automatically detects an end after midnight and ignores the legacy form flag", () => {
+    expect(buildSetPlan({ ...form, start: "20:00", end: "01:00" }, days, "x")).toMatchObject({ ok: true, plan: { start: "20:00", end: "01:00", endsNextDay: true } });
     expect(buildSetPlan({ ...form, start: "20:00", end: "01:00", endsNextDay: true }, days, "x")).toMatchObject({ ok: true, plan: { endsNextDay: true } });
-    expect(buildSetPlan({ ...form, start: "20:00", end: "22:00", endsNextDay: true }, days, "x").ok).toBe(false);
+    expect(buildSetPlan({ ...form, start: "20:00", end: "22:00", endsNextDay: true }, days, "x")).toEqual({ ok: true, plan: { id: "x", name: "Music festival", day: "2027-01-14", start: "20:00", end: "22:00" } });
+  });
+  it("rejects equal start and end times with a clear message", () => {
+    expect(buildSetPlan({ ...form, start: "20:00", end: "20:00" }, days, "x")).toEqual({ ok: false, error: "Start and end times must be different." });
   });
   it("a 2 PM to 11 PM plan blocks the afternoon and the evening of its day only", () => {
     expect(Object.keys(setPlanSlots({ ...input, setPlans: [festival] })).sort()).toEqual(["1:afternoon", "1:evening"]);

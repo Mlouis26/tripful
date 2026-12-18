@@ -103,21 +103,35 @@ export const setPlanToForm = (p: SetPlan): SetPlanForm => ({
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 
-/** Validates the set-plan form. The day must be one of the trip's days. */
+export type SetPlanTimeErrors = { start?: string; end?: string };
+
+/** Separate field errors let the form identify exactly which time needs attention. */
+export function setPlanTimeErrors(f: Pick<SetPlanForm, "start" | "end">): SetPlanTimeErrors {
+  const startMissing = !TIME.test(f.start);
+  const endMissing = !TIME.test(f.end);
+  return {
+    ...(startMissing ? { start: "Choose when it starts." } : {}),
+    ...(endMissing ? { end: "Choose when it ends." } : {}),
+    ...(!startMissing && !endMissing && f.start === f.end ? { end: "Start and end times must be different." } : {}),
+  };
+}
+
+/** Validates the set-plan form. The day must be one of the trip's days; overnight is derived from the times. */
 export function buildSetPlan(f: SetPlanForm, days: string[], id: string): { ok: true; plan: SetPlan } | { ok: false; error: string } {
   const name = f.name.trim().replace(/\s+/g, " ");
   const place = f.place.trim().replace(/\s+/g, " ");
   if (!name || name.length > 120) return { ok: false, error: "Say what the plan is (up to 120 characters)." };
   if (!days.includes(f.day)) return { ok: false, error: "Choose a day within your trip dates." };
-  if (!TIME.test(f.start) || !TIME.test(f.end)) return { ok: false, error: "Enter when it starts and when it ends." };
-  if (!f.endsNextDay && mins(f.end) <= mins(f.start)) return { ok: false, error: "The end time must be after the start time. If it runs past midnight, turn on “Ends after midnight”." };
-  if (f.endsNextDay && mins(f.end) >= mins(f.start)) return { ok: false, error: "With “Ends after midnight” on, the end time must be earlier in the day than the start time." };
+  const timeErrors = setPlanTimeErrors(f);
+  const timeError = timeErrors.start ?? timeErrors.end;
+  if (timeError) return { ok: false, error: timeError };
   if (place.length > 120) return { ok: false, error: "Keep the place under 120 characters." };
   const cost = Number(f.cost);
   if (f.cost.trim() && (!Number.isFinite(cost) || cost < 0 || cost > 100000)) return { ok: false, error: "Enter the cost per person as a number, or leave it blank." };
+  const endsNextDay = mins(f.end) < mins(f.start);
   return {
     ok: true,
-    plan: { id, name, day: f.day, start: f.start, end: f.end, ...(f.endsNextDay ? { endsNextDay: true } : {}), ...(place ? { place } : {}), ...(f.cost.trim() ? { costPerPerson: cost } : {}) },
+    plan: { id, name, day: f.day, start: f.start, end: f.end, ...(endsNextDay ? { endsNextDay: true } : {}), ...(place ? { place } : {}), ...(f.cost.trim() ? { costPerPerson: cost } : {}) },
   };
 }
 

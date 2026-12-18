@@ -1,10 +1,83 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Lock, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { buildSetPlan, emptySetPlanForm, setPlanTime, setPlanToForm, usd, type SetPlan, type SetPlanForm } from "@/lib/trip";
+import { buildSetPlan, emptySetPlanForm, setPlanTime, setPlanTimeErrors, setPlanToForm, usd, type SetPlan, type SetPlanForm } from "@/lib/trip";
+
+const TIME_VALUE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const TIME_OPTIONS = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, "0")}:${String((i % 4) * 15).padStart(2, "0")}`);
+const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+
+function timeOptionLabel(time: string) {
+  const hour = Number(time.slice(0, 2));
+  return `${hour % 12 || 12}:${time.slice(3, 5)} ${hour < 12 ? "AM" : "PM"}`;
+}
+
+function durationLabel(minutes: number) {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return [hours ? `${hours} hr${hours === 1 ? "" : "s"}` : "", rest ? `${rest} min` : ""].filter(Boolean).join(" ");
+}
+
+function endOptionLabel(start: string, end: string) {
+  const duration = (minutes(end) - minutes(start) + 1440) % 1440;
+  const detail = duration === 0 ? "same time" : `${minutes(end) < minutes(start) ? "next day, " : ""}${durationLabel(duration)}`;
+  return `${timeOptionLabel(end)} (${detail})`;
+}
+
+/** Keep a non-quarter-hour value from an older saved plan available without inventing a replacement. */
+function timeOptions(value: string, start?: string) {
+  let options = TIME_OPTIONS;
+  for (const time of [start, value]) {
+    if (time && TIME_VALUE.test(time) && !options.includes(time)) options = [...options, time].sort();
+  }
+  if (start && TIME_VALUE.test(start)) {
+    const index = options.indexOf(start);
+    if (index >= 0) options = [...options.slice(index + 1), ...options.slice(0, index + 1)];
+  }
+  return options;
+}
+
+function TimeSelect({ id, label, value, start, disabled = false, error, onChange }: {
+  id: string; label: string; value: string; start?: string | undefined; disabled?: boolean | undefined; error?: string | undefined; onChange: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const items = useRef<Record<string, HTMLDivElement | null>>({});
+  const options = useMemo(() => timeOptions(value, start), [value, start]);
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => {
+      const target = items.current[value] ?? items.current["12:00"] ?? items.current[options[0] ?? ""];
+      target?.scrollIntoView({ block: "center" });
+      if (!value) target?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, value, options]);
+  return (
+    <div>
+      <Select value={value} open={open} onOpenChange={setOpen} onValueChange={onChange} disabled={disabled}>
+        <SelectTrigger id={id} aria-label={label} aria-invalid={!!error} aria-describedby={error ? `${id}-error` : undefined} className="mt-1 h-11 min-h-11 bg-background text-base md:text-sm">
+          <SelectValue placeholder="Select time">{value ? timeOptionLabel(value) : undefined}</SelectValue>
+        </SelectTrigger>
+        <SelectContent className="max-h-72 [&_[data-radix-select-viewport]]:h-auto">
+          {options.map((time) => (
+            <SelectItem
+              key={time}
+              value={time}
+              ref={(node) => { items.current[time] = node; }}
+              className="min-h-11 py-2.5"
+            >
+              {start ? endOptionLabel(start, time) : timeOptionLabel(time)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {error && <p id={`${id}-error`} role="alert" className="mt-1 text-sm text-destructive">{error}</p>}
+    </div>
+  );
+}
 
 export const planDayLabel = (iso: string) => {
   const d = new Date(iso + "T12:00:00Z");
@@ -24,14 +97,25 @@ function PlanForm({ initial, days, onSave, onCancel, onRemove }: {
   initial: SetPlan | null; days: string[]; onSave: (p: SetPlan) => void; onCancel: () => void; onRemove?: (() => void) | undefined;
 }) {
   const [f, setF] = useState<SetPlanForm>(() => (initial ? setPlanToForm(initial) : emptySetPlanForm(days.length === 1 ? days[0] : "")));
-  const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<{ start?: string; end?: string; form?: string }>({});
   const set = <K extends keyof SetPlanForm>(k: K, v: SetPlanForm[K]) => setF((x) => ({ ...x, [k]: v }));
+  const clearErrors = (...keys: ("start" | "end" | "form")[]) => setErrors((current) => {
+    const next = { ...current };
+    keys.forEach((key) => { delete next[key]; });
+    return next;
+  });
   const save = () => {
+    const timeErrors = setPlanTimeErrors(f);
     const r = buildSetPlan(f, days, initial?.id ?? `sp${crypto.randomUUID()}`);
-    if (!r.ok) { setError(r.error); return; }
+    if (!r.ok) {
+      const isTimeError = r.error === timeErrors.start || r.error === timeErrors.end;
+      setErrors({ ...timeErrors, ...(!isTimeError ? { form: r.error } : {}) });
+      return;
+    }
     onSave(r.plan);
   };
   const outside = !!f.day && !days.includes(f.day);
+  const overnight = TIME_VALUE.test(f.start) && TIME_VALUE.test(f.end) && f.end < f.start;
   return (
     <div
       className="grid gap-3"
@@ -48,16 +132,15 @@ function PlanForm({ initial, days, onSave, onCancel, onRemove }: {
         </select>
       </label>
       <div className="grid grid-cols-2 gap-2">
-        <label className="block"><span className="text-sm font-medium">Starts</span>
-          <Input className="mt-1 h-11" type="time" value={f.start} onChange={(e) => set("start", e.target.value)} />
-        </label>
-        <label className="block"><span className="text-sm font-medium">Ends</span>
-          <Input className="mt-1 h-11" type="time" value={f.end} onChange={(e) => set("end", e.target.value)} />
-        </label>
-      </div>
-      <div className="flex min-h-11 items-center justify-between gap-3 text-sm">
-        <span id="ends-next-day">Ends after midnight <span className="text-muted-foreground">(the next day)</span></span>
-        <Switch checked={f.endsNextDay} onCheckedChange={(v) => set("endsNextDay", v)} aria-labelledby="ends-next-day" />
+        <div>
+          <span className="text-sm font-medium">Starts</span>
+          <TimeSelect id="set-plan-start" label="Starts" value={f.start} error={errors.start} onChange={(v) => { set("start", v); clearErrors("start", "end"); }} />
+        </div>
+        <div>
+          <span className="text-sm font-medium">Ends</span>
+          <TimeSelect id="set-plan-end" label="Ends" value={f.end} start={f.start} disabled={!TIME_VALUE.test(f.start)} error={errors.end} onChange={(v) => { set("end", v); clearErrors("end"); }} />
+        </div>
+        {overnight && <p className="col-span-2 text-sm text-muted-foreground">Ends the next day</p>}
       </div>
       <label className="block"><span className="text-sm font-medium">Where <span className="font-normal text-muted-foreground">(optional)</span></span>
         <Input className="mt-1 h-11" maxLength={120} placeholder="Venue or neighborhood" value={f.place} onChange={(e) => set("place", e.target.value)} />
@@ -68,7 +151,7 @@ function PlanForm({ initial, days, onSave, onCancel, onRemove }: {
           <Input className="h-11 pl-7" type="number" min={0} inputMode="decimal" value={f.cost} onChange={(e) => set("cost", e.target.value)} />
         </div>
       </label>
-      {error && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
+      {errors.form && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{errors.form}</p>}
       <div className="flex flex-wrap gap-2">
         <Button type="button" className="h-11 flex-1 rounded-full" onClick={save}>Save plan</Button>
         <Button type="button" variant="ghost" className="h-11 rounded-full" onClick={onCancel}>Cancel</Button>
