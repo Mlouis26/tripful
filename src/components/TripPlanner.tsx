@@ -19,6 +19,10 @@ import {
 import { moreActivities, saveTrip, specialRequest } from "@/lib/trip.functions";
 import { InviteGroup } from "@/components/InviteGroup";
 import { StaysSection } from "@/components/Stays";
+import { PlanningProgress } from "@/components/PlanningProgress";
+import { QuickGuide, useFirstVisitGuide } from "@/components/QuickGuide";
+import type { ChecklistItem } from "@/lib/onboarding";
+import { useTapOnly } from "@/hooks/use-tap-only";
 import type { PollKind } from "@/lib/group";
 
 /** Present on a group trip: lets the organizer turn options into poll items. */
@@ -38,8 +42,10 @@ function VoteButton({ vote, kind, refId, label }: { vote?: VoteHooks | undefined
 /** Present on a group trip: guest-submitted activities. */
 export type GroupHooks = { addButton: React.ReactNode; settings?: React.ReactNode; actions: (a: Activity) => React.ReactNode };
 
-export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group, groupActivities }: {
+export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group, groupActivities, invited, onInvited }: {
   initial: TripState; onReset?: () => void; vote?: VoteHooks; group?: GroupHooks; groupActivities?: Activity[];
+  /** A group is known to have been created from this trip (always true on the group page). */
+  invited?: boolean | undefined; onInvited?: (() => void) | undefined;
   /** Guests in a group see the plan but can't change it. */
   readOnly?: boolean;
   onChange?: (s: TripState) => void;
@@ -66,6 +72,8 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupSig]);
   const [saving, setSaving] = useState(false);
+  // Phones and touch screens get the tap path only; drag and drop stays a desktop shortcut.
+  const tapOnly = useTapOnly();
   const special = useServerFn(specialRequest);
   const [request, setRequest] = useState("");
   const save = useServerFn(saveTrip);
@@ -191,12 +199,23 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
     }
   }
 
+  // Shown once on a first visit to your own trip; never to guests or on the group page.
+  const [guideOpen, setGuideOpen] = useFirstVisitGuide(!readOnly && !vote);
+  const goTo = (item: ChecklistItem) => {
+    const el = document.getElementById(item.target);
+    if (!el) return;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+    el.focus({ preventScroll: true });
+  };
+
   const aiActs = suggestions.activities.filter((a) => a.source !== "group");
   const groupActs = suggestions.activities.filter((a) => a.source === "group");
   const renderCard = (a: Activity) => (
-    <DraggableActivity key={a.id} id={a.id}>
+    <DraggableActivity key={a.id} id={a.id} enabled={!tapOnly}>
       <ActivityCard
         a={a}
+        tap={tapOnly}
         state={state}
         place={placeOf(a.id)}
         ticked={!placeOf(a.id) && state.selectedActivityIds.includes(a.id)}
@@ -211,7 +230,7 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
   );
   return (
     <div className="pb-48">
-      <header className="mx-auto max-w-5xl px-4 pt-8">
+      <header id="trip-details" tabIndex={-1} className="mx-auto max-w-5xl scroll-mt-4 px-4 pt-8 outline-hidden">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="text-sm font-semibold uppercase tracking-widest text-primary">Your {tripTypeLabel(input.tripType)}</p>
@@ -236,7 +255,7 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
                 Ask Tripful
               </Link>
             </Button>
-            {!vote && <InviteGroup state={state} />}
+            {!vote && <InviteGroup state={state} onCreated={onInvited} />}
             <Button variant="ink" onClick={() => share()} disabled={saving}>
               <Share2 className="size-4" />{saving ? "Saving…" : "Save / Share"}
             </Button>
@@ -247,8 +266,10 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
         </p>
       </header>
 
+      {!readOnly && <PlanningProgress state={state} invited={!!invited || !!vote} onGo={goTo} onGuide={() => setGuideOpen(true)} />}
+
       {!!input.origins?.length && (
-        <Section title="Flights" icon={<Plane className="size-5" />}>
+        <Section id="flights" title="Flights" icon={<Plane className="size-5" />}>
           {input.origins.map((o, i) => (
             <div key={`${o.city}-${i}`} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-card">
               <div>
@@ -280,12 +301,12 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
         voteButton={vote ? (s) => <VoteButton vote={vote} kind="stay" refId={s.id} label={s.name} /> : undefined}
       />
 
-      <ItineraryDnd itinerary={itinerary} activities={suggestions.activities} blocked={blocked} onChange={setItinerary}>
-        <section className="mx-auto mt-10 max-w-5xl px-4">
+      <ItineraryDnd enabled={!tapOnly} itinerary={itinerary} activities={suggestions.activities} blocked={blocked} onChange={setItinerary}>
+        <section id="activities" tabIndex={-1} className="mx-auto mt-10 max-w-5xl scroll-mt-4 px-4 outline-hidden">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="text-2xl font-extrabold">Activities</h2>
-              <p className="text-sm text-muted-foreground">Drag a card onto a day below, or tap “Add to itinerary”.</p>
+              <p className="text-sm text-muted-foreground">{tapOnly ? "Tap “Add to itinerary” on any activity, then pick the day and time." : "Drag a card onto a day below, or tap “Add to itinerary”."}</p>
             </div>
             <Button variant="outline" className="rounded-full" onClick={regenerate} disabled={!!busy}>
               {busy === "regen" ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}Regenerate
@@ -332,7 +353,7 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="flex items-center gap-2 text-2xl font-extrabold"><CalendarDays className="size-5" />Itinerary</h2>
-              <p className="text-sm text-muted-foreground">Drag to reorder or move between days. Everything here counts toward the total.</p>
+              <p className="text-sm text-muted-foreground">{tapOnly ? "Use Move to change the day or time." : "Drag to reorder or move between days."} Everything here counts toward the total.</p>
             </div>
             <div className="flex flex-wrap gap-2">
               {!readOnly && (
@@ -359,9 +380,10 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
               </ul>
             </div>
           )}
-          <div className="mt-4"><ItineraryBoard state={state} onChange={setItinerary} onEditPlan={readOnly ? undefined : setPlanTarget} /></div>
+          <div className="mt-4"><ItineraryBoard state={state} onChange={setItinerary} tapOnly={tapOnly} onEditPlan={readOnly ? undefined : setPlanTarget} /></div>
         </section>
       </ItineraryDnd>
+      {!readOnly && <QuickGuide open={guideOpen} onOpenChange={setGuideOpen} />}
       {!readOnly && <SetPlanDialog target={planTarget} days={days} onSave={savePlan} onRemove={removePlan} onClose={() => setPlanTarget(null)} />}
 
       <section className="mx-auto mt-10 max-w-5xl px-4">
@@ -414,9 +436,9 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
   );
 }
 
-function Section({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
+function Section({ id, title, icon, children }: { id: string; title: string; icon: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="mx-auto mt-10 max-w-5xl px-4">
+    <section id={id} tabIndex={-1} className="mx-auto mt-10 max-w-5xl scroll-mt-4 px-4 outline-hidden">
       <h2 className="flex items-center gap-2 text-2xl font-extrabold">{icon}{title}</h2>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">{children}</div>
     </section>
@@ -447,15 +469,15 @@ function groupBy(list: Activity[]): [string, Activity[]][] {
 const linkIcon = { map: MapPin, web: Globe, reviews: Star } as const;
 
 function ActivityCard({
-  a, state, place, ticked, loadingMore, disabled, onPlace, onUntick, onMore, extra,
+  a, state, tap = false, place, ticked, loadingMore, disabled, onPlace, onUntick, onMore, extra,
 }: {
-  a: Activity; state: TripState; place: string | null; ticked: boolean; loadingMore: boolean; disabled: boolean;
+  a: Activity; state: TripState; tap?: boolean; place: string | null; ticked: boolean; loadingMore: boolean; disabled: boolean;
   onPlace: (key: string) => void; onUntick: () => void; onMore?: (() => void) | undefined; extra?: React.ReactNode;
 }) {
   const links = activityLinks(a, state.input);
   const mine = a.source === "group";
   return (
-    <div className={cn("flex h-full cursor-grab flex-col rounded-2xl border-2 bg-card p-4 shadow-card transition active:cursor-grabbing", place || ticked ? "border-accent" : "border-transparent hover:border-border")}>
+    <div className={cn("flex h-full flex-col rounded-2xl border-2 bg-card p-4 shadow-card transition", !tap && "cursor-grab active:cursor-grabbing", place || ticked ? "border-accent" : "border-transparent hover:border-border")}>
       <div className="flex items-start justify-between gap-2">
         <span className="font-semibold">{a.name}</span>
         <span className="shrink-0 text-right text-sm font-semibold">
@@ -484,11 +506,11 @@ function ActivityCard({
           );
         })}
       </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2" onPointerDown={(e) => e.stopPropagation()}>
+      <div className={cn("mt-3 flex flex-wrap items-center gap-2", tap && "[&_button]:min-h-11")} onPointerDown={(e) => e.stopPropagation()}>
         {place ? (
-          <SlotPicker state={state} onPick={onPlace} label={place} variant="default" />
+          <SlotPicker state={state} onPick={onPlace} label={place} variant="default" tap={tap} />
         ) : (
-          <SlotPicker state={state} onPick={onPlace} />
+          <SlotPicker state={state} onPick={onPlace} tap={tap} />
         )}
         {ticked && <Button size="sm" variant="ghost" className="rounded-full" onClick={onUntick}><Check className="size-4" />In budget · remove</Button>}
         {onMore && (

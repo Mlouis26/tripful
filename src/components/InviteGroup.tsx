@@ -10,7 +10,7 @@ import { createGroup } from "@/lib/group.functions";
 import { saveCreds } from "@/lib/group-store";
 import type { TripState } from "@/lib/trip";
 
-export function InviteGroup({ state }: { state: TripState }) {
+export function InviteGroup({ state, onCreated }: { state: TripState; onCreated?: (() => void) | undefined }) {
   const create = useServerFn(createGroup);
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -24,6 +24,7 @@ export function InviteGroup({ state }: { state: TripState }) {
     try {
       const c = await create({ data: { trip: state as never, name: name.trim() } });
       saveCreds(c);
+      onCreated?.();
       const url = `${window.location.origin}/group/${c.groupId}`;
       try {
         await navigator.clipboard.writeText(url);
@@ -42,7 +43,7 @@ export function InviteGroup({ state }: { state: TripState }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" className="rounded-full"><UserPlus className="size-4" />Invite group</Button>
+        <Button id="invite-group" variant="outline" className="rounded-full"><UserPlus className="size-4" />Invite group</Button>
       </DialogTrigger>
       <DialogContent>
         <form onSubmit={go}>

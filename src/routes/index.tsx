@@ -20,6 +20,8 @@ import { SaveIndicator } from "@/components/SaveIndicator";
 import { useTripAutosave } from "@/hooks/use-trip-autosave";
 import { activeTripId, guestToken, setActiveTripId, type DraftSnapshot, type PlanningForm } from "@/lib/persistence";
 import { getGuestDraft, getOwnedDraft } from "@/lib/persistence.functions";
+import { markInvited, wasInvited } from "@/lib/onboarding";
+import { QuickGuide } from "@/components/QuickGuide";
 
 export const Route = createFileRoute("/")({
   validateSearch: (s: Record<string, unknown>): { resume?: string; new?: boolean } => ({ ...(typeof s["resume"] === "string" && /^[0-9a-f-]{36}$/i.test(s["resume"]) ? { resume: s["resume"] } : {}), ...(s["new"] === true || s["new"] === "true" ? { new: true } : {}) }),
@@ -107,6 +109,11 @@ function Index() {
   }, [auth.ready, auth.user?.id, search.new, search.resume]);
   const snapshot: DraftSnapshot = { form, step, flexible, interests, customInterest, origins, departDate, returnDate, trip, setPlans };
   const autosave = useTripAutosave(snapshot, restored, draftId);
+  // Whether a group was already created from this saved trip in this browser.
+  const [invited, setInvited] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const hasTrip = !!trip;
+  useEffect(() => { setInvited(hasTrip && wasInvited(activeTripId())); }, [hasTrip, autosave.status]);
   const navigate = Route.useNavigate();
   useEffect(() => {
     // The new-trip command is consumed once; refresh then resumes the saved draft.
@@ -170,7 +177,7 @@ function Index() {
 
   if (restoreError) return <main className="mx-auto max-w-xl px-4 py-12"><p role="alert">{restoreError}</p><div className="mt-4 flex gap-2"><Button asChild><Link to="/" search={{ new: true }}>Start a new trip</Link></Button><Button asChild variant="outline"><Link to="/auth">Sign in</Link></Button></div></main>;
   if (!restored) return <main className="mx-auto max-w-xl px-4 py-12"><p role="status">Loading your trip…</p></main>;
-  if (trip) return <main className="min-h-screen"><div className="mx-auto max-w-5xl px-4 pt-3"><SaveIndicator status={autosave.status} retry={autosave.flush} /><SignInPrompt beforeSignIn={autosave.flush} /></div><TripPlanner initial={trip} onChange={(t) => { setTrip(t); setSetPlans(t.input.setPlans ?? []); }} onReset={() => { clearTripSnapshot(); setTrip(null); }} /></main>;
+  if (trip) return <main className="min-h-screen"><div className="mx-auto max-w-5xl px-4 pt-3"><SaveIndicator status={autosave.status} retry={autosave.flush} /><SignInPrompt beforeSignIn={autosave.flush} /></div><TripPlanner initial={trip} invited={invited} onInvited={() => { markInvited(activeTripId()); setInvited(wasInvited(activeTripId())); }} onChange={(t) => { setTrip(t); setSetPlans(t.input.setPlans ?? []); }} onReset={() => { clearTripSnapshot(); setTrip(null); }} /></main>;
 
   return (
     <main className="min-h-screen">
@@ -187,7 +194,7 @@ function Index() {
           {[
             { icon: Plane, label: "Stays & flights" },
             { icon: MapPin, label: "Activities you'll actually do" },
-            { icon: CalendarDays, label: "Drag-and-drop itinerary" },
+            { icon: CalendarDays, label: "Easy day-by-day itinerary" },
             { icon: Vote, label: "Group voting and cost split" },
           ].map(({ icon: Icon, label }) => (
             <li key={label} className="flex min-w-0 items-start gap-1.5 text-xs font-medium leading-4 text-muted-foreground">
@@ -196,8 +203,12 @@ function Index() {
             </li>
           ))}
         </ul>
+        <button type="button" onClick={() => setGuideOpen(true)} className="mt-1 inline-flex min-h-11 items-center rounded-md text-sm font-semibold text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">
+          How it works
+        </button>
+        <QuickGuide open={guideOpen} onOpenChange={setGuideOpen} />
 
-        <form onSubmit={submit} className="mt-5 space-y-5 border-t border-border pt-5">
+        <form onSubmit={submit} className="mt-2 space-y-5 border-t border-border pt-5">
           <div className="flex items-center justify-between gap-4">
             <p className="text-xs font-semibold uppercase tracking-widest text-primary" aria-live="polite">Step {step} of 2</p>
             <div className="flex w-24 gap-1.5" role="progressbar" aria-label="Planning progress" aria-valuemin={0} aria-valuemax={2} aria-valuenow={step}>

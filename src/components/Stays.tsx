@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { BedDouble, Check, ExternalLink, Plus, Search, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { buildListing, defaultMaxNightly, isHttpUrl, stayCost, staySearchLinks, usd, userStays, type ListingForm, type Stay, type TripState } from "@/lib/trip";
@@ -26,9 +26,10 @@ export function StaysSection({ state, nights, readOnly, update, onAdded, voteBut
   const max = state.maxNightly === undefined ? defaultMaxNightly(input) : state.maxNightly;
   const links = staySearchLinks(input, max);
   const people = Math.max(1, input.people);
+  const [adding, setAdding] = useState(false);
 
   return (
-    <section className="mx-auto mt-10 max-w-5xl px-4">
+    <section id="stays" tabIndex={-1} className="mx-auto mt-10 max-w-5xl scroll-mt-4 px-4 outline-hidden">
       <h2 className="flex items-center gap-2 text-2xl font-extrabold"><BedDouble className="size-5" />Stays</h2>
 
       <div className="mt-4 rounded-2xl bg-card p-4 shadow-card sm:p-5">
@@ -68,7 +69,7 @@ export function StaysSection({ state, nights, readOnly, update, onAdded, voteBut
           <h3 className="text-lg font-bold">Your listings</h3>
           <p className="text-sm text-muted-foreground">Found one you like? Add it here to compare{voteButton ? ", vote" : ""} and include it in the cost.</p>
         </div>
-        {!readOnly && <AddListing nights={nights} onAdd={(stay) => { update((s) => ({ ...s, suggestions: { ...s.suggestions, stays: [...s.suggestions.stays, stay] } })); onAdded?.(stay); }} />}
+        {!readOnly && <AddListing open={adding} onOpenChange={setAdding} nights={nights} onAdd={(stay) => { update((s) => ({ ...s, suggestions: { ...s.suggestions, stays: [...s.suggestions.stays, stay] } })); onAdded?.(stay); }} />}
       </div>
 
       {listings.length ? (
@@ -117,18 +118,49 @@ export function StaysSection({ state, nights, readOnly, update, onAdded, voteBut
             );
           })}
         </div>
-      ) : (
+      ) : readOnly ? (
         <p className="mt-3 rounded-2xl border-2 border-dashed border-border p-4 text-sm text-muted-foreground">
-          No listings yet. {readOnly ? "The organizer hasn't added any." : "Use the searches above, then paste the link of a place you like."}
+          No listings yet. The organizer hasn't added any.
         </p>
+      ) : (
+        <ol aria-label="How to add a place to stay" className="mt-3 grid list-none gap-4 rounded-2xl border-2 border-dashed border-border p-4">
+          {[
+            {
+              title: "Search for a place",
+              body: (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {links.map((l) => (
+                    <Button key={l.site} asChild variant="outline" className="min-h-11 rounded-full">
+                      <a href={l.href} target="_blank" rel="noopener noreferrer">
+                        Search {l.site}<ExternalLink className="size-4" /><span className="sr-only">(opens in a new tab)</span>
+                      </a>
+                    </Button>
+                  ))}
+                </div>
+              ),
+            },
+            { title: "Copy the link", body: <p className="mt-1 text-sm text-muted-foreground">Open a place you like and use the share button to copy its link.</p> },
+            {
+              title: "Paste it here",
+              body: <Button type="button" className="mt-2 min-h-11 rounded-full" onClick={() => setAdding(true)}><Plus className="size-4" />Paste a listing link</Button>,
+            },
+          ].map((step, i) => (
+            <li key={step.title} className="grid grid-cols-[auto_minmax(0,1fr)] gap-3">
+              <span aria-hidden="true" className="flex size-7 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">{i + 1}</span>
+              <div className="min-w-0">
+                <p className="font-semibold leading-7"><span className="sr-only">Step {i + 1}: </span>{step.title}</p>
+                {step.body}
+              </div>
+            </li>
+          ))}
+        </ol>
       )}
       <p className="mt-3 text-sm text-muted-foreground">{PRICE_NOTE}</p>
     </section>
   );
 }
 
-function AddListing({ nights, onAdd }: { nights: number; onAdd: (s: Stay) => void }) {
-  const [open, setOpen] = useState(false);
+function AddListing({ open, onOpenChange: setOpen, nights, onAdd }: { open: boolean; onOpenChange: (open: boolean) => void; nights: number; onAdd: (s: Stay) => void }) {
   const [f, setF] = useState<ListingForm>(emptyForm);
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof ListingForm>(k: K, v: ListingForm[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -141,7 +173,7 @@ function AddListing({ nights, onAdd }: { nights: number; onAdd: (s: Stay) => voi
   };
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) setError(null); }}>
-      <DialogTrigger asChild><Button className="rounded-full"><Plus className="size-4" />Add a listing</Button></DialogTrigger>
+      <Button type="button" className="rounded-full" onClick={() => setOpen(true)}><Plus className="size-4" />Add a listing</Button>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add a listing</DialogTitle>

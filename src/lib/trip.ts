@@ -380,6 +380,12 @@ export type TripState = {
   maxNightly?: number | null | undefined;
 };
 
+/** Activities not yet on the itinerary: what an empty slot's "Add activity" list offers. */
+export function unplannedActivities(state: TripState): Activity[] {
+  const placed = new Set(Object.values(state.itinerary ?? {}).flat());
+  return state.suggestions.activities.filter((a) => !placed.has(a.id));
+}
+
 export const defaultExtras: Extras = {
   foodPerPersonPerDay: 60,
   drinksPerPersonPerDay: 50,

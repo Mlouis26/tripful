@@ -4,7 +4,6 @@ import {
   DragOverlay,
   KeyboardSensor,
   PointerSensor,
-  TouchSensor,
   closestCenter,
   useDraggable,
   useDroppable,
@@ -15,7 +14,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { AlertTriangle, CalendarPlus, GripVertical, Lock, X } from "lucide-react";
+import { AlertTriangle, CalendarPlus, GripVertical, Lock, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -37,6 +36,7 @@ import {
   slotKey,
   slots,
   tripDays,
+  unplannedActivities,
   usd,
   type Activity,
   type Itinerary,
@@ -51,24 +51,24 @@ const dayLabel = (iso: string) =>
 
 const hrs = (h: number) => `${Math.round(h * 10) / 10}h`;
 
-export function ItineraryDnd({
-  itinerary,
-  activities,
-  blocked,
-  onChange,
-  children,
-}: {
+type DndProps = {
   itinerary: Itinerary;
   activities: Activity[];
   /** Slots covered by a set plan; nothing can be dropped there. */
   blocked?: Record<string, unknown> | undefined;
   onChange: (it: Itinerary) => void;
   children: React.ReactNode;
-}) {
+};
+
+/** Drag and drop is a desktop shortcut only; with `enabled` off nothing drag-related is mounted. */
+export function ItineraryDnd({ enabled = true, children, ...rest }: DndProps & { enabled?: boolean }) {
+  return enabled ? <DndShell {...rest}>{children}</DndShell> : <>{children}</>;
+}
+
+function DndShell({ itinerary, activities, blocked, onChange, children }: DndProps) {
   const [dragging, setDragging] = useState<string | null>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const onStart = (e: DragStartEvent) => setDragging((e.active.data.current?.["activityId"] as string) ?? null);
@@ -98,7 +98,11 @@ export function ItineraryDnd({
 }
 
 /** Wraps a results card so it can be dragged onto the itinerary. */
-export function DraggableActivity({ id, children }: { id: string; children: React.ReactNode }) {
+export function DraggableActivity({ id, enabled = true, children }: { id: string; enabled?: boolean; children: React.ReactNode }) {
+  return enabled ? <DraggableCard id={id}>{children}</DraggableCard> : <>{children}</>;
+}
+
+function DraggableCard({ id, children }: { id: string; children: React.ReactNode }) {
   const { setNodeRef, listeners, attributes, isDragging } = useDraggable({ id: `new:${id}`, data: { activityId: id }, attributes: { role: "group", roleDescription: "draggable activity" } });
   return (
     <div ref={setNodeRef} {...listeners} {...attributes} className={cn("touch-manipulation", isDragging && "opacity-40")}>
@@ -113,18 +117,21 @@ export function SlotPicker({
   onPick,
   label = "Add to itinerary",
   variant = "outline",
+  tap = false,
 }: {
   state: TripState;
   onPick: (key: string) => void;
   label?: string;
   variant?: "outline" | "ghost" | "default";
+  /** Phone-sized tap targets. */
+  tap?: boolean;
 }) {
   const days = tripDays(state.input);
   const blocked = setPlanSlots(state.input);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size="sm" variant={variant} className="rounded-full" onPointerDown={(e) => e.stopPropagation()}>
+        <Button size="sm" variant={variant} className={cn("rounded-full", tap && "min-h-11")} onPointerDown={(e) => e.stopPropagation()}>
           <CalendarPlus className="size-4" />{label}
         </Button>
       </DropdownMenuTrigger>
@@ -134,7 +141,7 @@ export function SlotPicker({
             {i > 0 && <DropdownMenuSeparator />}
             <DropdownMenuLabel>Day {i + 1} · {dayLabel(d)}</DropdownMenuLabel>
             {slots.map((s) => (
-              <DropdownMenuItem key={s.id} disabled={!!blocked[slotKey(i, s.id)]} onSelect={() => onPick(slotKey(i, s.id))}>
+              <DropdownMenuItem key={s.id} className={cn(tap && "min-h-11")} disabled={!!blocked[slotKey(i, s.id)]} onSelect={() => onPick(slotKey(i, s.id))}>
                 {blocked[slotKey(i, s.id)] ? <><Lock className="size-3.5" />Day {i + 1}, {s.label} · set plan</> : <>Add to Day {i + 1}, {s.label}</>}
               </DropdownMenuItem>
             ))}
@@ -149,11 +156,14 @@ export function ItineraryBoard({
   state,
   onChange,
   readOnly = false,
+  tapOnly = false,
   onEditPlan,
 }: {
   state: TripState;
   onChange?: (it: Itinerary) => void;
   readOnly?: boolean;
+  /** Phones and touch screens: no dragging; items get Move / Remove and empty slots an "Add activity" list. */
+  tapOnly?: boolean;
   /** Shown as "Edit plan" on set-plan cards; leave out for read-only viewers. */
   onEditPlan?: ((p: SetPlan) => void) | undefined;
 }) {
@@ -171,7 +181,7 @@ export function ItineraryBoard({
             role="tab"
             aria-selected={tab === i}
             onClick={() => setTab(i)}
-            className={cn("shrink-0 rounded-full px-3 py-1.5 text-sm font-semibold", tab === i ? "bg-ink text-ink-foreground" : "bg-muted text-muted-foreground")}
+            className={cn("min-h-11 shrink-0 rounded-full px-4 text-sm font-semibold", tab === i ? "bg-ink text-ink-foreground" : "bg-muted text-muted-foreground")}
           >
             Day {i + 1}
           </button>
@@ -189,13 +199,19 @@ export function ItineraryBoard({
                 const plans = blocked[key];
                 if (plans) {
                   const body = { label: s.label, plans, ids, acts, onEditPlan: readOnly ? undefined : onEditPlan };
-                  return readOnly || !onChange
-                    ? <LockedSlot key={key} {...body} />
+                  if (readOnly || !onChange) return <LockedSlot key={key} {...body} />;
+                  return tapOnly
+                    ? <LockedSlot key={key} {...body}>{ids.map((id) => <TapItem key={id} a={acts.find((a) => a.id === id)!} state={state} onChange={onChange} />)}</LockedSlot>
                     : <DroppableLockedSlot key={key} {...body} slot={key} state={state} onChange={onChange} />;
                 }
                 return readOnly ? (
                   <SlotShell key={key} label={s.label} hours={h}>
                     {ids.map((id) => <ItemBody key={id} a={acts.find((a) => a.id === id)!} />)}
+                  </SlotShell>
+                ) : tapOnly ? (
+                  <SlotShell key={key} label={s.label} hours={h}>
+                    {ids.map((id) => <TapItem key={id} a={acts.find((a) => a.id === id)!} state={state} onChange={onChange!} />)}
+                    {!ids.length && <AddActivityMenu state={state} place={`Day ${i + 1}, ${s.label}`} onPick={(id) => onChange!(placeActivity(it, id, key))} />}
                   </SlotShell>
                 ) : (
                   <EditableSlot key={key} slot={key} label={s.label} hours={h} ids={ids} acts={acts} state={state} onChange={onChange!} />
@@ -289,6 +305,69 @@ function ItemBody({ a }: { a: Activity }) {
   );
 }
 
+/** The day-and-time list behind every "Move" button; slots under a set plan can't be chosen. */
+function MoveMenu({ a, state, onChange, tap = false, children }: { a: Activity; state: TripState; onChange: (it: Itinerary) => void; tap?: boolean; children: React.ReactNode }) {
+  const it = state.itinerary ?? {};
+  const blocked = setPlanSlots(state.input);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="max-h-80 w-56 overflow-y-auto">
+        {tripDays(state.input).map((d, i) => (
+          <div key={d}>
+            <DropdownMenuLabel>Day {i + 1}</DropdownMenuLabel>
+            {slots.map((s) => (
+              <DropdownMenuItem key={s.id} className={cn(tap && "min-h-11")} disabled={!!blocked[slotKey(i, s.id)]} onSelect={() => onChange(placeActivity(it, a.id, slotKey(i, s.id)))}>
+                {blocked[slotKey(i, s.id)] ? <><Lock className="size-3.5" />Day {i + 1}, {s.label} · set plan</> : <>Move to Day {i + 1}, {s.label}</>}
+              </DropdownMenuItem>
+            ))}
+          </div>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** Phone version of an itinerary item: no drag handle, plain "Move" and "Remove" buttons. */
+function TapItem({ a, state, onChange }: { a: Activity; state: TripState; onChange: (it: Itinerary) => void }) {
+  return (
+    <div className="rounded-lg bg-muted/60 p-2">
+      <ItemBody a={a} />
+      <div className="mt-1.5 grid grid-cols-2 gap-2">
+        <MoveMenu a={a} state={state} onChange={onChange} tap>
+          <Button type="button" variant="outline" className="min-h-11 rounded-full bg-card" aria-label={`Move ${a.name}`}><CalendarPlus className="size-4" />Move</Button>
+        </MoveMenu>
+        <Button type="button" variant="outline" className="min-h-11 rounded-full bg-card" aria-label={`Remove ${a.name}`} onClick={() => onChange(removeFromItinerary(state.itinerary ?? {}, a.id))}>
+          <Trash2 className="size-4" />Remove
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Phone path for an empty slot: pick one of the activities that isn't planned yet. */
+function AddActivityMenu({ state, place, onPick }: { state: TripState; place: string; onPick: (id: string) => void }) {
+  const options = unplannedActivities(state);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="outline" className="min-h-11 w-full rounded-full bg-card" aria-label={`Add activity to ${place}`}><Plus className="size-4" />Add activity</Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="center" className="max-h-80 w-(--radix-dropdown-menu-trigger-width) min-w-64 overflow-y-auto">
+        <DropdownMenuLabel>Add to {place}</DropdownMenuLabel>
+        {options.length ? options.map((a) => (
+          <DropdownMenuItem key={a.id} className="min-h-11 flex-col items-start gap-0" onSelect={() => onPick(a.id)}>
+            <span className="font-semibold">{a.name}</span>
+            <span className="text-xs text-muted-foreground">{a.costUnknown ? "Cost TBD" : `~${usd(a.costPerPerson)}/pp`}{a.durationHours ? ` · ${hrs(a.durationHours)}` : ""}</span>
+          </DropdownMenuItem>
+        )) : (
+          <DropdownMenuItem disabled className="min-h-11">Every activity is already planned.</DropdownMenuItem>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function EditableSlot({ slot, label, hours, ids, acts, state, onChange }: { slot: string; label: string; hours: number; ids: string[]; acts: Activity[]; state: TripState; onChange: (it: Itinerary) => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: `slot:${slot}`, data: { slot } });
   return (
@@ -306,7 +385,6 @@ function EditableSlot({ slot, label, hours, ids, acts, state, onChange }: { slot
 function SortableItem({ a, slot, state, onChange }: { a: Activity; slot: string; state: TripState; onChange: (it: Itinerary) => void }) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: `it:${a.id}`, data: { slot, activityId: a.id } });
   const it = state.itinerary ?? {};
-  const blocked = setPlanSlots(state.input);
   return (
     <div
       ref={setNodeRef}
@@ -317,23 +395,9 @@ function SortableItem({ a, slot, state, onChange }: { a: Activity; slot: string;
         <GripVertical className="size-4" />
       </button>
       <ItemBody a={a} />
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="size-7" aria-label={`Move ${a.name}`}><CalendarPlus className="size-3.5" /></Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="max-h-80 w-52 overflow-y-auto">
-          {tripDays(state.input).map((d, i) => (
-            <div key={d}>
-              <DropdownMenuLabel>Day {i + 1}</DropdownMenuLabel>
-              {slots.map((s) => (
-                <DropdownMenuItem key={s.id} disabled={!!blocked[slotKey(i, s.id)]} onSelect={() => onChange(placeActivity(it, a.id, slotKey(i, s.id)))}>
-                  {blocked[slotKey(i, s.id)] ? <><Lock className="size-3.5" />Day {i + 1}, {s.label} · set plan</> : <>Move to Day {i + 1}, {s.label}</>}
-                </DropdownMenuItem>
-              ))}
-            </div>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <MoveMenu a={a} state={state} onChange={onChange}>
+        <Button variant="ghost" size="icon" className="size-7" aria-label={`Move ${a.name}`}><CalendarPlus className="size-3.5" /></Button>
+      </MoveMenu>
       <Button variant="ghost" size="icon" className="size-7" aria-label={`Remove ${a.name}`} onClick={() => onChange(removeFromItinerary(it, a.id))}>
         <X className="size-3.5" />
       </Button>

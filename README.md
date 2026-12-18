@@ -17,7 +17,7 @@ in a group chat didn't work. I expanded it into a planner for any group trip.
 - **Lodging options:** choose Airbnb, hotel, or both
 - **Multi-city flights:** compare flights and pricing from several departure cities
 - **Interest-based activities:** suggestions matched to what the group likes
-- **Daily itinerary:** drag-and-drop activities into each day
+- **Daily itinerary:** an easy day-by-day plan; add activities to each morning, afternoon and evening
 - **Cost engine:** total trip cost with an automatic per-person split
 - **Save and share:** generate a link to send to the group
 
