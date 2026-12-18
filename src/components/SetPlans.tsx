@@ -40,6 +40,12 @@ function timeOptions(value: string, start?: string) {
   return options;
 }
 
+export function timeSelectInitialOption(value: string, start: string | undefined, options: string[]) {
+  if (value && options.includes(value)) return value;
+  if (start && TIME_VALUE.test(start)) return options[0] ?? "";
+  return options.includes("12:00") ? "12:00" : options[0] ?? "";
+}
+
 function TimeSelect({ id, label, value, start, disabled = false, error, onChange }: {
   id: string; label: string; value: string; start?: string | undefined; disabled?: boolean | undefined; error?: string | undefined; onChange: (value: string) => void;
 }) {
@@ -49,9 +55,17 @@ function TimeSelect({ id, label, value, start, disabled = false, error, onChange
   useEffect(() => {
     if (!open) return;
     const frame = requestAnimationFrame(() => {
-      const target = items.current[value] ?? items.current["12:00"] ?? items.current[options[0] ?? ""];
-      target?.scrollIntoView({ block: "center" });
-      if (!value) target?.focus();
+      const targetValue = timeSelectInitialOption(value, start, options);
+      const target = items.current[targetValue] ?? items.current[options[0] ?? ""];
+      if (!value && start && TIME_VALUE.test(start)) {
+        const viewport = target?.closest("[data-radix-select-viewport]");
+        if (viewport) viewport.scrollTop = 0;
+        else target?.scrollIntoView({ block: "start" });
+        target?.focus({ preventScroll: true });
+      } else {
+        target?.scrollIntoView({ block: "center" });
+        if (!value) target?.focus();
+      }
     });
     return () => cancelAnimationFrame(frame);
   }, [open, value, options]);
