@@ -1,3 +1,5 @@
+import { flightsContext, type SavedFlight } from "./flights";
+
 export type TripInput = {
   destination: string;
   checkIn: string; // YYYY-MM-DD
@@ -16,6 +18,8 @@ export type TripInput = {
   notes?: string | undefined;
   /** Things already decided; kept on the input so every AI path, save and share carries them. */
   setPlans?: SetPlan[] | undefined;
+  /** Flights a person entered (booked or picked); read through the helpers in ./flights. */
+  flights?: SavedFlight[] | undefined;
 };
 
 export const paceOptions = ["Relaxed", "Balanced", "Packed"] as const;
@@ -449,6 +453,7 @@ export function describeTrip(state: TripState): string {
     state.input.origins?.length
       ? `Flying from: ${state.input.origins.map((o) => `${o.city} (${o.travelers})`).join(", ")}; depart ${state.input.departDate || state.input.checkIn}, return ${state.input.returnDate || state.input.checkOut}`
       : "",
+    flightsContext(state.input),
     setPlansContext(state.input),
     `Selected stay: ${stay ? listed(stay) : "none yet"}`,
     `Selected activities: ${picked.length ? picked.map((a) => `${a.name} (${a.category}, ${usd(a.costPerPerson)}/person)`).join(", ") : "none yet"}`,

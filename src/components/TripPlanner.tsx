@@ -13,12 +13,13 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { saveTripSnapshot } from "@/lib/trip-store";
 import {
-  activityLinks, calcTotals, flightLink, placeActivity, plannedActivityIds, setPlanSlots, slots, splitSetPlans, tripDays, usd, tripTypeLabel,
+  activityLinks, calcTotals, placeActivity, plannedActivityIds, setPlanSlots, slots, splitSetPlans, tripDays, usd, tripTypeLabel,
   type Activity, type Itinerary, type SetPlan, type TripState,
 } from "@/lib/trip";
 import { moreActivities, saveTrip, specialRequest } from "@/lib/trip.functions";
 import { InviteGroup } from "@/components/InviteGroup";
 import { StaysSection } from "@/components/Stays";
+import { FlightsSection } from "@/components/Flights";
 import { PlanningProgress } from "@/components/PlanningProgress";
 import { QuickGuide, useFirstVisitGuide } from "@/components/QuickGuide";
 import type { ChecklistItem } from "@/lib/onboarding";
@@ -268,29 +269,17 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
 
       {!readOnly && <PlanningProgress state={state} invited={!!invited || !!vote} onGo={goTo} onGuide={() => setGuideOpen(true)} />}
 
-      {!!input.origins?.length && (
-        <Section id="flights" title="Flights" icon={<Plane className="size-5" />}>
-          {input.origins.map((o, i) => (
-            <div key={`${o.city}-${i}`} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-card">
-              <div>
-                <p className="font-semibold">{o.city} → {input.destination}</p>
-                <p className="text-sm text-muted-foreground">
-                  {o.travelers} traveler{o.travelers === 1 ? "" : "s"} · {input.departDate || input.checkIn} → {input.returnDate || input.checkOut}
-                </p>
-              </div>
-              <div className="flex gap-2">
-              {!readOnly && <Button variant={state.selectedFlights?.includes(`${i}:${o.city}`) ? "secondary" : "outline"} aria-pressed={state.selectedFlights?.includes(`${i}:${o.city}`) ?? false} onClick={() => setState((s) => { const id = `${i}:${o.city}`; const ids = s.selectedFlights ?? []; return { ...s, selectedFlights: ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id] }; })}>{state.selectedFlights?.includes(`${i}:${o.city}`) ? <><Check className="size-4" />Selected</> : "Select flight option"}</Button>}
-              <VoteButton vote={vote} kind="flight" refId={`${i}:${o.city}`} label={`Flight from ${o.city}`} />
-              <Button asChild variant="outline" className="rounded-full">
-                <a href={flightLink(o, input)} target="_blank" rel="noreferrer">
-                  Search flights<ExternalLink className="size-4" />
-                </a>
-              </Button>
-              </div>
-            </div>
-          ))}
-        </Section>
-      )}
+      <FlightsSection
+        state={state}
+        readOnly={readOnly}
+        update={(fn) => setState(fn)}
+        optionActions={(id, city) => (
+          <>
+            {!readOnly && <Button variant={state.selectedFlights?.includes(id) ? "secondary" : "outline"} className="rounded-full" aria-pressed={state.selectedFlights?.includes(id) ?? false} onClick={() => setState((s) => { const ids = s.selectedFlights ?? []; return { ...s, selectedFlights: ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id] }; })}>{state.selectedFlights?.includes(id) ? <><Check className="size-4" />Selected</> : "Select flight option"}</Button>}
+            <VoteButton vote={vote} kind="flight" refId={id} label={`Flight from ${city}`} />
+          </>
+        )}
+      />
 
       <StaysSection
         state={state}
@@ -433,15 +422,6 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
         </div>
       </div>
     </div>
-  );
-}
-
-function Section({ id, title, icon, children }: { id: string; title: string; icon: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <section id={id} tabIndex={-1} className="mx-auto mt-10 max-w-5xl scroll-mt-4 px-4 outline-hidden">
-      <h2 className="flex items-center gap-2 text-2xl font-extrabold">{icon}{title}</h2>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">{children}</div>
-    </section>
   );
 }
 

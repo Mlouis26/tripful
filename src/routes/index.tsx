@@ -21,6 +21,7 @@ import { useTripAutosave } from "@/hooks/use-trip-autosave";
 import { activeTripId, guestToken, setActiveTripId, type DraftSnapshot, type PlanningForm } from "@/lib/persistence";
 import { getGuestDraft, getOwnedDraft } from "@/lib/persistence.functions";
 import { markInvited, wasInvited } from "@/lib/onboarding";
+import { flightStatusLabel, flightsOutsideTrip, type SavedFlight } from "@/lib/flights";
 import { QuickGuide } from "@/components/QuickGuide";
 
 export const Route = createFileRoute("/")({
@@ -80,6 +81,7 @@ function Index() {
   const [departDate, setDepartDate] = useState<string | null>(null);
   const [returnDate, setReturnDate] = useState<string | null>(null);
   const [setPlans, setSetPlans] = useState<SetPlan[]>([]);
+  const [flights, setFlights] = useState<SavedFlight[]>([]);
   const [planOpen, setPlanOpen] = useState(false);
   const days = tripDays(form);
   const outsidePlans = setPlans.filter((p) => !days.includes(p.day));
@@ -95,10 +97,10 @@ function Index() {
           if (!saved) { setRestoreError("This trip isn't available to this account or browser. Sign in to its account, or start a new trip."); return; }
           setDraftId(id); setActiveTripId(id);
           setForm(saved.form); setStep(saved.step); setFlexible(saved.flexible); setInterests(saved.interests); setCustomInterest(saved.customInterest);
-          setOrigins(saved.origins); setDepartDate(saved.departDate); setReturnDate(saved.returnDate); setTrip(saved.trip); setSetPlans(saved.setPlans ?? saved.trip?.input.setPlans ?? []);
+          setOrigins(saved.origins); setDepartDate(saved.departDate); setReturnDate(saved.returnDate); setTrip(saved.trip); setSetPlans(saved.setPlans ?? saved.trip?.input.setPlans ?? []); setFlights(saved.flights ?? saved.trip?.input.flights ?? []);
         } else if (!search.new) {
           const legacy = loadTripSnapshot();
-          if (legacy) setTrip(legacy);
+          if (legacy) { setTrip(legacy); setFlights(legacy.input.flights ?? []); }
         }
         setRestored(true);
       } catch { setRestoreError("Couldn't load your saved trip. Refresh to try again; your saved trip hasn't changed."); }
@@ -107,7 +109,7 @@ function Index() {
     // The validated identity, not the User object's reference, controls restoration.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auth.ready, auth.user?.id, search.new, search.resume]);
-  const snapshot: DraftSnapshot = { form, step, flexible, interests, customInterest, origins, departDate, returnDate, trip, setPlans };
+  const snapshot: DraftSnapshot = { form, step, flexible, interests, customInterest, origins, departDate, returnDate, trip, setPlans, flights };
   const autosave = useTripAutosave(snapshot, restored, draftId);
   // Whether a group was already created from this saved trip in this browser.
   const [invited, setInvited] = useState(false);
@@ -124,6 +126,8 @@ function Index() {
     setOrigins((os) => os.map((o, j) => (j === i ? { ...o, [k]: v } : o)));
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const outsideFlights = flightsOutsideTrip({ checkIn: form.checkIn, checkOut: form.checkOut, departDate: depart, returnDate: ret, flights });
 
   async function buildTrip(skip = false) {
     setError(null);
@@ -150,6 +154,8 @@ function Index() {
       interests: customInterest.trim() && interests.length < 20 && !interests.some((i) => i.toLowerCase() === customInterest.trim().toLowerCase()) ? [...interests, customInterest.trim()] : interests,
       ...(cleanOrigins.length ? { origins: cleanOrigins, departDate: depart, returnDate: ret } : {}),
       ...(setPlans.length ? { setPlans } : {}),
+      // Flights the user entered stay with the trip through every rebuild, including "Skip, surprise me".
+      ...(flights.length ? { flights } : {}),
     };
     const input = skip ? surpriseTripInput(personalized) : personalized;
     setLoading(true);
@@ -177,7 +183,7 @@ function Index() {
 
   if (restoreError) return <main className="mx-auto max-w-xl px-4 py-12"><p role="alert">{restoreError}</p><div className="mt-4 flex gap-2"><Button asChild><Link to="/" search={{ new: true }}>Start a new trip</Link></Button><Button asChild variant="outline"><Link to="/auth">Sign in</Link></Button></div></main>;
   if (!restored) return <main className="mx-auto max-w-xl px-4 py-12"><p role="status">Loading your trip…</p></main>;
-  if (trip) return <main className="min-h-screen"><div className="mx-auto max-w-5xl px-4 pt-3"><SaveIndicator status={autosave.status} retry={autosave.flush} /><SignInPrompt beforeSignIn={autosave.flush} /></div><TripPlanner initial={trip} invited={invited} onInvited={() => { markInvited(activeTripId()); setInvited(wasInvited(activeTripId())); }} onChange={(t) => { setTrip(t); setSetPlans(t.input.setPlans ?? []); }} onReset={() => { clearTripSnapshot(); setTrip(null); }} /></main>;
+  if (trip) return <main className="min-h-screen"><div className="mx-auto max-w-5xl px-4 pt-3"><SaveIndicator status={autosave.status} retry={autosave.flush} /><SignInPrompt beforeSignIn={autosave.flush} /></div><TripPlanner initial={trip} invited={invited} onInvited={() => { markInvited(activeTripId()); setInvited(wasInvited(activeTripId())); }} onChange={(t) => { setTrip(t); setSetPlans(t.input.setPlans ?? []); setFlights(t.input.flights ?? []); }} onReset={() => { clearTripSnapshot(); setTrip(null); }} /></main>;
 
   return (
     <main className="min-h-screen">
@@ -251,6 +257,11 @@ function Index() {
           {outsidePlans.length > 0 && (
             <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {outsidePlans.length === 1 ? `Your set plan “${outsidePlans[0]?.name}” is` : `${outsidePlans.length} of your set plans are`} now outside these dates. Nothing was removed: change the dates back, or fix the day in the next step.
+            </p>
+          )}
+          {outsideFlights.length > 0 && (
+            <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {outsideFlights.length === 1 ? `Your saved flight from ${outsideFlights[0]?.flight.city} is` : `${outsideFlights.length} of your saved flights are`} now outside these dates. Nothing was removed: change the dates back, or edit the flight on your trip page.
             </p>
           )}
           <Field label="People"><Input className="h-12" type="number" min={1} max={60} value={form.people} onChange={set("people")} required /></Field>
@@ -335,6 +346,7 @@ function Index() {
                 <p className="text-sm text-muted-foreground">{[...interests, ...(customInterest.trim() && !interests.includes(customInterest.trim()) ? [customInterest.trim()] : [])].join(" · ") || "A mix of local favorites"}</p>
                 {form.vibe.trim() && <p className="break-words text-sm text-muted-foreground">{form.vibe.trim()}</p>}
                 {setPlans.length > 0 && <p className="break-words text-sm text-muted-foreground">Set plans: {setPlans.map((p) => p.name).join(" · ")}</p>}
+                {flights.length > 0 && <p className="break-words text-sm text-muted-foreground">Saved flights (kept): {flights.map((f) => `${f.city} · ${flightStatusLabel[f.status]}`).join(" · ")}</p>}
                 {hasFlights && <p className="text-sm text-muted-foreground">Flying from {origins.filter((o) => o.city.trim()).map((o) => `${o.city} (${o.travelers || 1})`).join(" · ")}</p>}
                 <div className="flex flex-wrap items-center gap-2">
                   <Button type="submit" variant="hero" size="lg" className="h-12 min-w-0 flex-1 px-5 text-base" disabled={loading}>

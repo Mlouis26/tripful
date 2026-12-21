@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { GroupVibe, Lodging, Pace, SetPlan, TripState, TripType } from "./trip";
+import type { SavedFlight } from "./flights";
 
 export const AUTOSAVE_DELAY = 1000;
 export type PlanningForm = { destination: string; checkIn: string; checkOut: string; people: string; vibe: string; budget: number; tripType: TripType; lodging: Lodging; pace: Pace; groupVibe: GroupVibe };
@@ -9,11 +10,20 @@ export type DraftSnapshot = {
   trip: TripState | null;
   /** Optional so drafts saved before set plans existed still load. */
   setPlans?: SetPlan[] | undefined;
+  /** Optional so drafts saved before flight entries existed still load. */
+  flights?: SavedFlight[] | undefined;
 };
 export const setPlanSchema = z.object({
   id: z.string().min(1).max(60), name: z.string().trim().min(1).max(120), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   endsNextDay: z.boolean().optional(), place: z.string().trim().max(120).optional(), costPerPerson: z.number().min(0).max(100000).optional(),
+});
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const flightLegSchema = z.object({ date: day, airline: z.string().trim().min(1).max(60), flightNumber: z.string().trim().max(8).optional(), departTime: clock, arriveTime: clock, arriveDate: day.optional() });
+export const savedFlightSchema = z.object({
+  id: z.string().min(1).max(60), city: z.string().min(1).max(80), status: z.enum(["booked", "selected"]),
+  outbound: flightLegSchema, back: flightLegSchema.optional(), pricePerPerson: z.number().min(0).max(100000).optional(), travelers: z.number().int().min(1).max(60),
 });
 export const draftSchema = z.object({
   form: z.object({ destination: z.string().max(120), checkIn: z.string().max(10), checkOut: z.string().max(10), people: z.string().max(5), vibe: z.string().max(500), budget: z.number().min(0).max(100000), tripType: z.enum(["bachelor", "group", "couples"]), lodging: z.enum(["airbnb", "hotel", "both"]), pace: z.enum(["Relaxed", "Balanced", "Packed"]), groupVibe: z.enum(["Chill", "Party", "Luxury", "Budget-friendly", "Adventurous"]) }),
@@ -25,6 +35,7 @@ export const draftSchema = z.object({
     return Boolean(t.input && typeof t.input.destination === "string" && t.suggestions && Array.isArray(t.suggestions.stays) && Array.isArray(t.suggestions.activities) && Array.isArray(t.selectedActivityIds) && t.extras && typeof t.groomFree === "boolean");
   }).nullable(),
   setPlans: z.array(setPlanSchema).max(20).optional(),
+  flights: z.array(savedFlightSchema).max(20).optional(),
 }).refine((s) => JSON.stringify(s).length < 200000, "Trip is too large.");
 
 export function tripColumns(snapshot: DraftSnapshot) {

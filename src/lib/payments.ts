@@ -1,12 +1,13 @@
 // Payment tracker: pure math for who owes what. No real payments are processed — we only link out.
 import { calcTotals, type TripState } from "./trip";
+import { flightFares, flightTotals } from "./flights";
 
 export type FlightSplit = "even" | "own";
 export type Milestone = { id: string; label: string; percent: number; dueDate: string }; // YYYY-MM-DD
 export type PaymentMethod = "venmo" | "zelle" | "cashapp" | "cash" | "other";
 export type PaymentSettings = {
   flightSplit?: FlightSplit;
-  /** Estimated round-trip fare per traveler, keyed by departure city. */
+  /** Estimated round-trip fare per traveler, keyed by departure city. A price entered on a saved flight replaces it. */
   fares?: Record<string, number>;
   milestones?: Milestone[];
   /** Member who goes free when the trip's free-share toggle is on. */
@@ -32,7 +33,7 @@ export function defaultMilestones(checkIn: string, today = new Date().toISOStrin
 }
 
 export function flightTotal(trip: TripState, fares: Record<string, number> = {}) {
-  return (trip.input.origins ?? []).reduce((s, o) => s + (fares[o.city] ?? 0) * o.travelers, 0);
+  return flightTotals(trip.input, fares).total;
 }
 
 /**
@@ -43,8 +44,8 @@ export function memberShares(trip: TripState, members: { id: string; origin?: st
   const t = calcTotals(trip);
   const freeId = trip.groomFree && members.length > 1 ? s.honoreeId ?? null : null;
   const payers = members.filter((m) => m.id !== freeId).length || 1;
-  const fares = s.fares ?? {};
-  const evenFlight = flightTotal(trip, fares) / payers;
+  const fares = Object.fromEntries(flightFares(trip.input, s.fares ?? {}).map((f) => [f.city, f.fare]));
+  const evenFlight = flightTotal(trip, s.fares ?? {}) / payers;
   const out: Record<string, number> = {};
   for (const m of members) {
     const free = m.id === freeId;

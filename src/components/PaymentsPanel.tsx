@@ -10,10 +10,11 @@ import type { GroupCreds } from "@/lib/group-store";
 import type { GroupView } from "@/lib/group";
 import { deletePayment, recordPayment, savePaymentSettings, setMemberOrigin } from "@/lib/group.functions";
 import {
-  cashAppLink, costChanged, defaultMilestones, flightTotal, memberShares, methodLabels, nextDue, paymentReminder, scheduleFor, statusOf, venmoLink,
+  cashAppLink, costChanged, defaultMilestones, memberShares, methodLabels, nextDue, paymentReminder, scheduleFor, statusOf, venmoLink,
   type Milestone, type PaymentMethod, type PaymentSettings, type Status,
 } from "@/lib/payments";
 import type { TripState } from "@/lib/trip";
+import { flightFares, flightStatusLabel, flightTotals } from "@/lib/flights";
 
 const money = (n: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2 }).format(n || 0);
 const day = (d: string | null) => (d ? new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }) : "—");
@@ -89,7 +90,7 @@ function OrgTable({ g, creds, rows, refresh, trip, s }: { g: GroupView; creds: G
   const [open, setOpen] = useState<string | null>(null);
   const del = useServerFn(deletePayment);
   const setOrigin = useServerFn(setMemberOrigin);
-  const cities = (trip.input.origins ?? []).map((o) => o.city).filter(Boolean);
+  const cities = flightFares(trip.input).map((f) => f.city).filter(Boolean);
   return (
     <section className="overflow-hidden rounded-3xl bg-card shadow-card">
       <div className="overflow-x-auto">
@@ -240,7 +241,9 @@ function Settings({ g, creds, trip, s, milestones, refresh }: { g: GroupView; cr
   const save = useServerFn(savePaymentSettings);
   const [d, setD] = useState<PaymentSettings>({ ...s, milestones });
   const [busy, setBusy] = useState(false);
-  const cities = (trip.input.origins ?? []).map((o) => o.city).filter(Boolean);
+  const fares = flightFares(trip.input, d.fares ?? {});
+  const cities = fares.map((f) => f.city).filter(Boolean);
+  const parts = flightTotals(trip.input, d.fares ?? {});
   const ms = d.milestones ?? [];
   const pctSum = ms.reduce((a, m) => a + m.percent, 0);
   const setM = (i: number, patch: Partial<Milestone>) => setD({ ...d, milestones: ms.map((m, j) => (j === i ? { ...m, ...patch } : m)) });
@@ -260,14 +263,19 @@ function Settings({ g, creds, trip, s, milestones, refresh }: { g: GroupView; cr
         </div>
         {cities.length ? (
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            {cities.map((c) => (
-              <label key={c} className="flex items-center justify-between gap-2 text-sm">
-                <span>Est. round trip from <strong>{c}</strong></span>
-                <Input type="number" min="0" className="h-9 w-28" value={d.fares?.[c] ?? ""} placeholder="$"
-                  onChange={(e) => setD({ ...d, fares: { ...(d.fares ?? {}), [c]: Math.max(0, Number(e.target.value) || 0) } })} />
+            {fares.map((f) => f.source === "booked" || f.source === "selected" ? (
+              <p key={f.city} className="flex min-h-9 items-center justify-between gap-2 text-sm">
+                <span>Round trip from <strong>{f.city}</strong> <span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-semibold text-secondary-foreground">{flightStatusLabel[f.source]} · entered</span></span>
+                <span className="shrink-0 font-semibold">{money(f.fare)} × {f.travelers}</span>
+              </p>
+            ) : (
+              <label key={f.city} className="flex items-center justify-between gap-2 text-sm">
+                <span>Round trip from <strong>{f.city}</strong> <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">Estimate</span></span>
+                <Input type="number" min="0" className="h-9 w-28" value={d.fares?.[f.city] ?? ""} placeholder="$"
+                  onChange={(e) => setD({ ...d, fares: { ...(d.fares ?? {}), [f.city]: Math.max(0, Number(e.target.value) || 0) } })} />
               </label>
             ))}
-            <p className="text-xs text-muted-foreground sm:col-span-2">Flights total ≈ {money(flightTotal(trip, d.fares))}. {d.flightSplit === "own" ? "Pick each person's departure city in the table above." : ""}</p>
+            <p className="text-xs text-muted-foreground sm:col-span-2">Flights total ≈ {money(parts.total)}: {money(parts.entered)} from flights entered on the trip plan, {money(parts.estimated)} estimated. {d.flightSplit === "own" ? "Pick each person's departure city in the table above." : ""}</p>
           </div>
         ) : <p className="mt-2 text-xs text-muted-foreground">No departure cities on this trip, so flights aren't included.</p>}
       </div>

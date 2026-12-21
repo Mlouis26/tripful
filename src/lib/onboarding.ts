@@ -1,5 +1,6 @@
 // First-time help: the "Planning progress" checklist and the quick guide's "seen" flag.
 import { userStays, type TripState } from "./trip";
+import { flightRows } from "./flights";
 
 export type ChecklistId = "details" | "stay" | "flights" | "activities" | "invite";
 export type ChecklistItem = {
@@ -22,8 +23,8 @@ export function planningChecklist(state: TripState, invited: boolean) {
   const items: ChecklistItem[] = [
     { id: "details", label: "Trip details", done: true, action: "Edit trip", target: "trip-details" },
     { id: "stay", label: "Pick a place to stay", done: userStays(suggestions.stays).length > 0, action: "Find stays", target: "stays" },
-    origins.length
-      ? { id: "flights", label: "Add flights", done: (state.selectedFlights ?? []).some((id) => flightIds.includes(id)), action: "Choose flights", target: "flights" }
+    flightRows(input).length
+      ? { id: "flights", label: "Add flights", done: (state.selectedFlights ?? []).some((id) => flightIds.includes(id)) || (input.flights ?? []).length > 0, action: "Choose flights", target: "flights" }
       : { id: "flights", label: "Flights (skipped)", done: true, action: "Choose flights", target: "flights" },
     { id: "activities", label: "Choose activities", done: onItinerary, action: "Choose activities", target: "activities" },
     { id: "invite", label: "Invite your group", done: invited, action: "Invite group", target: "invite-group" },

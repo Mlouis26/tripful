@@ -46,7 +46,8 @@ export function timeSelectInitialOption(value: string, start: string | undefined
   return options.includes("12:00") ? "12:00" : options[0] ?? "";
 }
 
-function TimeSelect({ id, label, value, start, disabled = false, error, onChange }: {
+/** 15-minute time dropdown, shared with the flight form. */
+export function TimeSelect({ id, label, value, start, disabled = false, error, onChange }: {
   id: string; label: string; value: string; start?: string | undefined; disabled?: boolean | undefined; error?: string | undefined; onChange: (value: string) => void;
 }) {
   const [open, setOpen] = useState(false);
