@@ -64,6 +64,13 @@
       "when": 1796683670744,
       "tag": "0008_restrict_phone_code_request_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797820887338,
+      "tag": "0009_limit_listing_link_lookups",
+      "breakpoints": true
     }
   ]
 }

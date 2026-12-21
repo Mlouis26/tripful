@@ -1,0 +1,4 @@
+# src/lib notes
+
+- Flights a person entered live on `TripInput.flights` (one per departure city). Read them only through `flightRows()` / `flightFares()` / `flightTotals()` / `flightsOutsideTrip()` / `flightsContext()` in flights.ts so the Flights section, payments and the assistant share one rule; an entered price replaces `PaymentSettings.fares` for that city. Why: orphaned or out-of-date flights must be flagged, never dropped.
+- Listing links are fetched only by listing-link.server.ts (https, `listingSite()` allowlist, public addresses only, same-site redirects, 5 s, 1 MB, HTML, per-visitor limit in `listing_link_requests`, link never logged). Parsing is the pure `parseListingPage()` in listing-link.ts, tested against saved pages in `__fixtures__`; it reads og tags, JSON-LD and the link's query only. Why: the user's safety rules, and nothing may be guessed.

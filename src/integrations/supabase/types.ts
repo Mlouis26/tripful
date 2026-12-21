@@ -108,6 +108,25 @@ export type Database = {
           },
         ]
       }
+      listing_link_requests: {
+        Row: {
+          id: string
+          ip_hash: string
+          requested_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          ip_hash: string
+          requested_at?: string
+        }
+        Update: {
+          id?: string
+          ip_hash?: string
+          requested_at?: string
+        }
+        Relationships: []
+      }
       payments: {
         Row: {
           amount: number

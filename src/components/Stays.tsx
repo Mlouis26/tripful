@@ -1,9 +1,12 @@
-import { useState } from "react";
-import { BedDouble, Check, ExternalLink, Plus, Search, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { AlertTriangle, BedDouble, Check, ExternalLink, Loader2, Plus, Search, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { readListing } from "@/lib/listing-link.functions";
+import { fillListingForm, linkDatesWarning, listingSite, lookupMessage, type ListingLookup } from "@/lib/listing-link";
 import { buildListing, defaultMaxNightly, isHttpUrl, stayCost, staySearchLinks, usd, userStays, type ListingForm, type Stay, type TripState } from "@/lib/trip";
 
 const emptyForm: ListingForm = { url: "", name: "", price: "", priceType: "night", bedrooms: "", beds: "" };
@@ -69,7 +72,7 @@ export function StaysSection({ state, nights, readOnly, update, onAdded, voteBut
           <h3 className="text-lg font-bold">Your listings</h3>
           <p className="text-sm text-muted-foreground">Found one you like? Add it here to compare{voteButton ? ", vote" : ""} and include it in the cost.</p>
         </div>
-        {!readOnly && <AddListing open={adding} onOpenChange={setAdding} nights={nights} onAdd={(stay) => { update((s) => ({ ...s, suggestions: { ...s.suggestions, stays: [...s.suggestions.stays, stay] } })); onAdded?.(stay); }} />}
+        {!readOnly && <AddListing open={adding} onOpenChange={setAdding} nights={nights} trip={input} onAdd={(stay) => { update((s) => ({ ...s, suggestions: { ...s.suggestions, stays: [...s.suggestions.stays, stay] } })); onAdded?.(stay); }} />}
       </div>
 
       {listings.length ? (
@@ -160,53 +163,101 @@ export function StaysSection({ state, nights, readOnly, update, onAdded, voteBut
   );
 }
 
-function AddListing({ open, onOpenChange: setOpen, nights, onAdd }: { open: boolean; onOpenChange: (open: boolean) => void; nights: number; onAdd: (s: Stay) => void }) {
+type Lookup = { state: "idle" } | { state: "reading" } | { state: "done"; ok: boolean; message: string };
+
+function AddListing({ open, onOpenChange: setOpen, nights, trip, onAdd }: { open: boolean; onOpenChange: (open: boolean) => void; nights: number; trip: Pick<TripState["input"], "checkIn" | "checkOut">; onAdd: (s: Stay) => void }) {
   const [f, setF] = useState<ListingForm>(emptyForm);
   const [error, setError] = useState<string | null>(null);
-  const set = <K extends keyof ListingForm>(k: K, v: ListingForm[K]) => setF((x) => ({ ...x, [k]: v }));
+  const [lookup, setLookup] = useState<Lookup>({ state: "idle" });
+  // Fields the link filled in and the user hasn't touched since.
+  const [filled, setFilled] = useState<(keyof ListingForm)[]>([]);
+  const read = useServerFn(readListing);
+  const latest = useRef(f);
+  latest.current = f;
+  const run = useRef(0);
+  const set = <K extends keyof ListingForm>(k: K, v: ListingForm[K]) => { setF((x) => ({ ...x, [k]: v })); setFilled((xs) => xs.filter((x) => x !== k)); };
+  // A new link starts clean: whatever the previous link filled in (and the user left alone) is cleared, typed values stay.
+  const changeUrl = (value: string) => {
+    setF((x) => ({ ...x, url: value, name: filled.includes("name") ? "" : x.name, price: filled.includes("price") ? "" : x.price, bedrooms: filled.includes("bedrooms") ? "" : x.bedrooms, beds: filled.includes("beds") ? "" : x.beds }));
+    setFilled([]);
+  };
+  const reset = () => { run.current += 1; setF(emptyForm); setError(null); setLookup({ state: "idle" }); setFilled([]); };
+
+  // A supported link is read once, shortly after it is pasted. Anything else leaves the form as it is.
+  const url = f.url.trim();
+  const site = listingSite(url);
+  useEffect(() => {
+    const mine = ++run.current;
+    if (!open || !site) { setLookup({ state: "idle" }); return; }
+    const timer = window.setTimeout(async () => {
+      setLookup({ state: "reading" });
+      let result: ListingLookup;
+      try { result = await read({ data: { url } }); } catch { result = { status: "failed" }; }
+      if (mine !== run.current) return;
+      const next = result.status === "ok" ? fillListingForm(latest.current, result.facts) : { form: latest.current, filled: [] };
+      if (next.filled.length) { setF(next.form); setFilled((xs) => [...new Set([...xs, ...next.filled])]); }
+      setLookup({ state: "done", ok: result.status === "ok" && next.filled.length > 0, message: lookupMessage(result, site, next.filled.length) });
+    }, 500);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url, open]);
+
+  const datesWarning = site ? linkDatesWarning(url, trip) : null;
+  const mark = (k: keyof ListingForm) => filled.includes(k) && (
+    <span className="inline-flex items-center gap-0.5 rounded-full bg-secondary px-2 py-0.5 text-xs font-semibold text-secondary-foreground"><Check className="size-3" aria-hidden="true" />Filled from link</span>
+  );
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const r = buildListing(f, nights, `u${crypto.randomUUID()}`);
     if (!r.ok) { setError(r.error); return; }
     onAdd(r.stay);
-    setF(emptyForm); setError(null); setOpen(false);
+    reset(); setOpen(false);
   };
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) setError(null); }}>
       <Button type="button" className="rounded-full" onClick={() => setOpen(true)}><Plus className="size-4" />Add a listing</Button>
-      <DialogContent>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Add a listing</DialogTitle>
-          <DialogDescription>Paste the link, then copy the details from the listing page.</DialogDescription>
+          <DialogDescription>Paste an Airbnb, Vrbo or Booking.com link and we'll fill in what we can find. Check every detail against the listing page.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-3" noValidate>
           <label className="block"><span className="text-sm font-medium">Listing link</span>
-            <Input className="mt-1" type="url" inputMode="url" placeholder="https://www.airbnb.com/rooms/…" value={f.url} onChange={(e) => set("url", e.target.value)} autoFocus />
+            <Input className="mt-1 h-11" type="url" inputMode="url" placeholder="https://www.airbnb.com/rooms/…" value={f.url} onChange={(e) => changeUrl(e.target.value)} autoFocus />
           </label>
-          <label className="block"><span className="text-sm font-medium">Listing name</span>
-            <Input className="mt-1" maxLength={120} value={f.name} onChange={(e) => set("name", e.target.value)} />
+          <div aria-live="polite" className="empty:hidden">
+            {lookup.state === "reading" && <p className="flex items-center gap-1.5 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" aria-hidden="true" />Reading link…</p>}
+            {lookup.state === "done" && (
+              <p className={cn("flex items-start gap-1.5 rounded-lg px-3 py-2 text-sm", lookup.ok ? "bg-secondary text-secondary-foreground" : "bg-muted text-muted-foreground")}>
+                {lookup.ok && <Check className="mt-0.5 size-4 shrink-0" aria-hidden="true" />}{lookup.message}
+              </p>
+            )}
+          </div>
+          {datesWarning && <p role="alert" className="flex items-start gap-1.5 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive"><AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{datesWarning}</p>}
+          <label className="block"><span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-medium">Listing name{mark("name")}</span>
+            <Input className="mt-1 h-11" maxLength={120} value={f.name} onChange={(e) => set("name", e.target.value)} />
           </label>
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
-            <label className="block"><span className="text-sm font-medium">Price (USD)</span>
-              <Input className="mt-1" type="number" min={0} inputMode="decimal" value={f.price} onChange={(e) => set("price", e.target.value)} />
+            <label className="block"><span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-medium">Price (USD){mark("price")}</span>
+              <Input className="mt-1 h-11" type="number" min={0} inputMode="decimal" value={f.price} onChange={(e) => set("price", e.target.value)} />
             </label>
             <div role="radiogroup" aria-label="Price is" className="flex rounded-full border border-border p-1">
               {([["night", "Per night"], ["total", "Total stay"]] as const).map(([k, lbl]) => (
-                <button key={k} type="button" role="radio" aria-checked={f.priceType === k} onClick={() => set("priceType", k)} className={cn("rounded-full px-3 py-1.5 text-sm font-medium", f.priceType === k ? "bg-primary text-primary-foreground" : "text-muted-foreground")}>{lbl}</button>
+                <button key={k} type="button" role="radio" aria-checked={f.priceType === k} onClick={() => setF((x) => ({ ...x, priceType: k }))} className={cn("min-h-9 rounded-full px-3 py-1.5 text-sm font-medium", f.priceType === k ? "bg-primary text-primary-foreground" : "text-muted-foreground")}>{lbl}</button>
               ))}
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="block"><span className="text-sm font-medium">Bedrooms</span>
-              <Input className="mt-1" type="number" min={0} inputMode="numeric" value={f.bedrooms} onChange={(e) => set("bedrooms", e.target.value)} />
+          <div className="grid grid-cols-2 items-end gap-2">
+            <label className="block"><span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-medium">Bedrooms{mark("bedrooms")}</span>
+              <Input className="mt-1 h-11" type="number" min={0} inputMode="numeric" value={f.bedrooms} onChange={(e) => set("bedrooms", e.target.value)} />
             </label>
-            <label className="block"><span className="text-sm font-medium">Beds</span>
-              <Input className="mt-1" type="number" min={1} inputMode="numeric" value={f.beds} onChange={(e) => set("beds", e.target.value)} />
+            <label className="block"><span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-medium">Beds{mark("beds")}</span>
+              <Input className="mt-1 h-11" type="number" min={1} inputMode="numeric" value={f.beds} onChange={(e) => set("beds", e.target.value)} />
             </label>
           </div>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <p className="text-xs text-muted-foreground">{PRICE_NOTE}</p>
-          <Button type="submit" className="rounded-full">Save listing</Button>
+          <Button type="submit" className="h-11 rounded-full">Save listing</Button>
         </form>
       </DialogContent>
     </Dialog>
