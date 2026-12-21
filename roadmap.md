@@ -4,6 +4,11 @@
 - [ ] Enable phone sign-in with an SMS provider in More → Users → Settings → Phone (user provider credentials)
 - [ ] Supply the public Turnstile site key, then enable Turnstile with its secret key in More → Users → Settings → Advanced → CAPTCHA; publish before live testing
 
+## Done (flight info and listing link reader)
+- [x] Flights: "Already booked" / "Still looking" per departure city, outbound and return form, "Booked" and "Selected, not booked yet" cards, entered price replaces the estimate in the flight total and split, outside-dates warning, kept by "Skip, surprise me"
+- [x] Add a listing: reads Airbnb, Vrbo and Booking.com links safely and fills empty fields; date-mismatch warning; per-visitor limit
+- [x] Live results on 2026-12-21: Airbnb gave name, bedrooms, beds; Vrbo gave name only; Booking.com blocked the lookup; no site gave a price. Not checked live: group Payments tab and the group page
+
 ## Done (set plans)
 - [x] "Already have plans?" on step 2: add, edit, remove set plans (what, day, starts/ends, optional place and cost per person); kept by "Skip, surprise me"
 - [x] Itinerary: "SET PLAN · LOCKED" cards with "Edit plan"; covered slots are blocked for drag, the Add to itinerary menu, the Move menu and auto-placed locked picks
