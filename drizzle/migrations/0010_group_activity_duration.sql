@@ -1,0 +1,1 @@
+ALTER TABLE public.group_activities ADD COLUMN duration_hours numeric(5,2) CHECK (duration_hours IS NULL OR (duration_hours > 0 AND duration_hours <= 72));

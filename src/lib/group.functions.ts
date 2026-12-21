@@ -107,6 +107,7 @@ export const getGroup = createServerFn({ method: "POST" })
       activities: (acts ?? []).map((a): GroupActivityView => ({
         id: a.id, memberId: a.member_id, suggestedBy: members.find((m) => m.id === a.member_id)?.name ?? "Guest",
         name: a.name, category: a.category, costPerPerson: a.cost_per_person == null ? null : Number(a.cost_per_person), link: a.link, notes: a.notes,
+        durationHours: a.duration_hours == null ? null : Number(a.duration_hours),
       })),
     };
   });
@@ -155,6 +156,38 @@ export const castVote = createServerFn({ method: "POST" })
     if (p.locked) throw new Error("This pick is already locked in.");
     if (p.deadline && Date.parse(p.deadline) <= Date.now()) throw new Error("Voting has closed.");
     const { error } = await db.from("poll_votes").upsert({ poll_item_id: data.pollId, member_id: data.memberId, choice: data.choice, updated_at: new Date().toISOString() });
+    if (error) throw new Error("Couldn't save your vote.");
+    return { ok: true };
+  });
+
+/** Thumbs-up from an activity card: any member can start the vote on an activity that is really on the trip. */
+export const likeActivity = createServerFn({ method: "POST" })
+  .validator((d) => creds.extend({ refId: z.string().min(1).max(200), on: z.boolean() }).parse(d))
+  .handler(async ({ data }) => {
+    const db = await verify(data);
+    // The label always comes from the stored trip, never from the caller.
+    let label: string | null = null;
+    const own = /^u:(.+)$/.exec(data.refId)?.[1];
+    if (own) {
+      if (!z.string().uuid().safeParse(own).success) throw new Error("That activity is no longer on the trip.");
+      const { data: a } = await db.from("group_activities").select("name").eq("id", own).eq("group_id", data.groupId).maybeSingle();
+      label = a?.name ?? null;
+    } else {
+      const { data: g } = await db.from("trip_groups").select("trip").eq("id", data.groupId).maybeSingle();
+      const list = (g?.trip as { suggestions?: { activities?: unknown } } | null)?.suggestions?.activities;
+      const a = Array.isArray(list) ? (list as { id?: unknown; name?: unknown }[]).find((x) => x?.id === data.refId) : undefined;
+      label = typeof a?.name === "string" && a.name.trim() ? a.name.slice(0, 200) : null;
+    }
+    if (!label) throw new Error("That activity is no longer on the trip.");
+    const where = { group_id: data.groupId, kind: "activity", ref_id: data.refId };
+    if (data.on) await db.from("poll_items").upsert({ ...where, label }, { onConflict: "group_id,kind,ref_id", ignoreDuplicates: true });
+    const { data: p } = await db.from("poll_items").select("id, deadline, locked").match(where).maybeSingle();
+    if (!p) return { ok: true };
+    if (p.locked) throw new Error("This pick is already locked in.");
+    if (p.deadline && Date.parse(p.deadline) <= Date.now()) throw new Error("Voting has closed.");
+    const { error } = data.on
+      ? await db.from("poll_votes").upsert({ poll_item_id: p.id, member_id: data.memberId, choice: "yes", updated_at: new Date().toISOString() })
+      : await db.from("poll_votes").delete().eq("poll_item_id", p.id).eq("member_id", data.memberId);
     if (error) throw new Error("Couldn't save your vote.");
     return { ok: true };
   });
@@ -232,7 +265,8 @@ export const deletePayment = createServerFn({ method: "POST" })
 
 const activityFields = z.object({
   name: z.string().trim().min(1).max(120),
-  category: z.string().trim().min(1).max(40),
+  category: z.string().trim().min(1).max(40).default("Other"),
+  durationHours: z.number().positive().max(72).nullable().default(null),
   costPerPerson: z.number().min(0).max(100000).nullable(),
   link: z.string().trim().max(500).url().refine((u) => /^https?:\/\//i.test(u), "Use a web link").nullable(),
   notes: z.string().trim().max(500),
@@ -255,7 +289,7 @@ export const addGroupActivity = createServerFn({ method: "POST" })
     if ((count ?? 0) >= 100) throw new Error("This trip already has lots of suggestions.");
     const { data: row, error } = await db.from("group_activities").insert({
       group_id: data.groupId, member_id: data.memberId, name: data.name, category: data.category,
-      cost_per_person: data.costPerPerson, link: data.link, notes: data.notes,
+      cost_per_person: data.costPerPerson, link: data.link, notes: data.notes, duration_hours: data.durationHours,
     }).select("id").single();
     if (error) throw new Error("Couldn't add the activity.");
     const { data: g } = await db.from("trip_groups").select("auto_vote_activities").eq("id", data.groupId).single();
@@ -271,7 +305,7 @@ export const updateGroupActivity = createServerFn({ method: "POST" })
     const db = await verify(data);
     await canEditActivity(db, data, data.activityId);
     const { error } = await db.from("group_activities").update({
-      name: data.name, category: data.category, cost_per_person: data.costPerPerson, link: data.link, notes: data.notes, updated_at: new Date().toISOString(),
+      name: data.name, category: data.category, cost_per_person: data.costPerPerson, link: data.link, notes: data.notes, duration_hours: data.durationHours, updated_at: new Date().toISOString(),
     }).eq("id", data.activityId);
     if (error) throw new Error("Couldn't save the activity.");
     await db.from("poll_items").update({ label: data.name }).eq("group_id", data.groupId).eq("kind", "activity").eq("ref_id", `u:${data.activityId}`);

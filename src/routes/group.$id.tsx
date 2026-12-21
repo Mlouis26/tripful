@@ -10,11 +10,11 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TripPlanner, type VoteHooks } from "@/components/TripPlanner";
 import { cn } from "@/lib/utils";
-import { addPoll, castVote, getGroup, joinGroup, updateGroupTrip, updatePoll } from "@/lib/group.functions";
+import { addPoll, castVote, getGroup, likeActivity, joinGroup, updateGroupTrip, updatePoll } from "@/lib/group.functions";
 import { PaymentsPanel } from "@/components/PaymentsPanel";
 import { useGroupActivityHooks } from "@/components/GroupActivities";
 import { loadCreds, saveCreds, type GroupCreds } from "@/lib/group-store";
-import { applyLocks, toActivity, withGroupActivities, withoutGroupActivities, closesInLabel, isClosed, pendingVoters, rankPolls, reminderMessage, type Choice, type GroupView, type PollKind, type PollView } from "@/lib/group";
+import { activityLike, applyLocks, toActivity, withGroupActivities, withoutGroupActivities, closesInLabel, isClosed, pendingVoters, rankPolls, reminderMessage, type Choice, type GroupView, type PollKind, type PollView } from "@/lib/group";
 import { tripTypeLabel, type TripState } from "@/lib/trip";
 
 export const Route = createFileRoute("/group/$id")({
@@ -124,6 +124,7 @@ function GroupBoard({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; re
   const add = useServerFn(addPoll);
   const upd = useServerFn(updatePoll);
   const vote = useServerFn(castVote);
+  const like = useServerFn(likeActivity);
   const saveTrip = useServerFn(updateGroupTrip);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Organizer edits to the plan are saved to the group (debounced) so everyone sees the same costs.
@@ -150,6 +151,8 @@ function GroupBoard({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; re
     canAdd: isOrg,
     has: (kind, refId) => g.polls.some((p) => p.kind === kind && p.refId === refId),
     add: (kind, refId, label) => run(add({ data: { ...creds, kind, refId, label } }), "Added to the vote"),
+    like: (refId) => activityLike(g.polls, refId),
+    toggleLike: (refId, on) => run(like({ data: { ...creds, refId, on } })),
   };
   const lockSig = g.polls.filter((p) => p.locked).map((p) => p.id).sort().join(",");
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -264,7 +267,7 @@ function GroupBoard({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; re
 
         <TabsContent value="plan">
           <p className="mx-auto max-w-5xl px-4 pt-4 text-sm text-muted-foreground">
-            {isOrg ? "Your changes save for the whole group. Tap “Add to vote” on any flight, stay or activity to put it to the group." : "View only — the organizer edits the plan. Vote on options in the Vote tab."}
+            {isOrg ? "Your changes save for the whole group. Tap “Add to vote” on a flight or stay to put it to the group. A thumbs-up on an activity puts it in the vote too." : "The organizer edits the plan. You can thumbs-up activities and add your own here, and vote on everything in the Vote tab."}
           </p>
           <TripPlanner key={lockSig} initial={planned} vote={hooks} readOnly={!isOrg} onChange={onPlanChange} group={groupHooks} groupActivities={groupActs} />
           {groupHooks.dialog}

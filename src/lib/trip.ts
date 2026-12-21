@@ -42,7 +42,7 @@ export function personalizationContext(input: TripInput): string {
     `Pace: ${pace}. ${pace === "Relaxed" ? "Favor shorter, low-effort activities, nearby venues and ample downtime." : pace === "Packed" ? "Favor a varied, active selection with more experiences and efficient travel between venues." : "Balance activities with downtime and manageable travel."}`,
     `Group vibe: ${input.groupVibe ?? (input.vibe || "Chill")}.`,
     input.notes ? `Additional group preferences (must-dos, dietary needs, things to avoid): ${input.notes}` : "",
-    `For every activity, whyThisPick must be one short sentence referencing a specific selected interest or the stated budget (Flexible if no budget), with a concrete reason this option fits. Respect dietary needs and things to avoid. Do not invent user preferences.`,
+    `For every activity, whyThisPick must be one short sentence referencing a specific selected interest, the stated budget (Flexible if no budget) or the pace, with a concrete reason this option fits. Respect dietary needs and things to avoid. Do not invent user preferences.`,
   ].filter(Boolean).join("\n");
 }
 
@@ -313,15 +313,17 @@ export type Activity = {
   /** Official site, only kept when the server could reach it (AI) or the guest typed it. */
   website?: string | null | undefined;
   bookingRequired?: boolean | undefined;
-  /** "group" = suggested by a guest (never saved in the trip snapshot), otherwise AI. */
-  source?: "ai" | "group" | undefined;
+  /** "group" = suggested by a guest (never saved in the trip snapshot), "user" = added by the trip's owner and saved with it, otherwise AI. */
+  source?: "ai" | "group" | "user" | undefined;
+  /** One price for the whole group, as the person entered it; split by the current head count. */
+  groupTotal?: number | undefined;
+  /** A business name, only kept when its official site was verified by the server. */
+  provider?: string | null | undefined;
   suggestedBy?: string | undefined;
   notes?: string | undefined;
   costUnknown?: boolean | undefined;
   whyThisPick?: string | undefined;
 };
-
-export type ActivityLink = { href: string; label: string; icon: "map" | "web" | "reviews" };
 
 export function isHttpUrl(s: string | null | undefined): boolean {
   if (!s) return false;
@@ -340,24 +342,9 @@ export function guessLinkType(category: string): LinkKind {
   return "experience";
 }
 
-/** Search links that always resolve; an official website (if known) goes first with search as "More reviews". */
-export function activityLinks(a: Pick<Activity, "name" | "category" | "linkType" | "website">, input: Pick<TripInput, "destination" | "checkIn" | "checkOut">): ActivityLink[] {
-  const city = input.destination;
-  const kind = a.linkType ?? guessLinkType(a.category);
-  const google = (q: string) => `https://www.google.com/search?q=${encodeURIComponent(q)}`;
-  let search: ActivityLink[];
-  if (kind === "venue") {
-    search = [{ href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${a.name} ${city}`)}`, label: "View details", icon: "map" }];
-  } else if (kind === "event") {
-    search = [{ href: google(`${a.name} ${city} ${input.checkIn} to ${input.checkOut}`), label: "View details", icon: "reviews" }];
-  } else {
-    search = [
-      { href: google(`${a.name} ${city}`), label: "View details", icon: "reviews" },
-      { href: `https://www.tripadvisor.com/Search?q=${encodeURIComponent(`${a.name} ${city}`)}`, label: "Tripadvisor", icon: "reviews" },
-    ];
-  }
-  if (isHttpUrl(a.website)) return [{ href: a.website!, label: "View details", icon: "web" }, { ...search[0]!, label: "More reviews" }];
-  return search;
+/** Cost per person of one activity; a group total is split by the current head count. */
+export function activityCostPerPerson(a: Pick<Activity, "costPerPerson" | "groupTotal">, people: number): number {
+  return a.groupTotal != null ? a.groupTotal / Math.max(1, Math.floor(people || 1)) : a.costPerPerson;
 }
 
 export type Suggestions = { stays: Stay[]; activities: Activity[] };
@@ -412,7 +399,7 @@ export function calcTotals(state: Pick<TripState, "input" | "suggestions" | "sel
   const lodging = stay ? stayCost(stay, nights) : 0;
   const activities = suggestions.activities
     .filter((a) => plannedActivityIds(state).includes(a.id))
-    .reduce((sum, a) => sum + a.costPerPerson, 0) * people;
+    .reduce((sum, a) => sum + activityCostPerPerson(a, people), 0) * people;
   const food = extras.foodPerPersonPerDay * days * people;
   const drinks = extras.drinksPerPersonPerDay * days * people;
   const transport = extras.transportPerPerson * people;
@@ -420,6 +407,12 @@ export function calcTotals(state: Pick<TripState, "input" | "suggestions" | "sel
   const total = lodging + activities + food + drinks + transport + setPlans;
   const payers = state.groomFree && people > 1 ? people - 1 : people;
   return { nights, people, lodging, activities, food, drinks, transport, setPlans, total, perPerson: total / payers, payers };
+}
+
+/** "Picked so far": activities on the itinerary (and legacy ticks), per person. */
+export function pickedPerPerson(state: Parameters<typeof calcTotals>[0]): number {
+  const t = calcTotals(state);
+  return t.activities / t.people;
 }
 
 export function flightLink(origin: Origin, input: TripInput): string {
@@ -441,6 +434,7 @@ export function describeTrip(state: TripState): string {
   const planned = plannedActivityIds(state);
   const picked = state.suggestions.activities.filter((a) => planned.includes(a.id));
   const others = listings.filter((s) => s.id !== state.selectedStayId);
+  const act = (a: Activity) => `${a.name} (${a.source === "user" || a.source === "group" ? "added by the group, price they entered" : a.category}, ${usd(activityCostPerPerson(a, t.people))}/person${a.provider ? `, provider ${a.provider}` : ""})`;
   const unpicked = state.suggestions.activities.filter((a) => !planned.includes(a.id));
   return [
     `Trip type: ${tripTypeLabel(state.input.tripType)}`,
@@ -456,12 +450,12 @@ export function describeTrip(state: TripState): string {
     flightsContext(state.input),
     setPlansContext(state.input),
     `Selected stay: ${stay ? listed(stay) : "none yet"}`,
-    `Selected activities: ${picked.length ? picked.map((a) => `${a.name} (${a.category}, ${usd(a.costPerPerson)}/person)`).join(", ") : "none yet"}`,
+    `Selected activities: ${picked.length ? picked.map(act).join(", ") : "none yet"}`,
     `Extras: food ${usd(state.extras.foodPerPersonPerDay)}/person/day, drinks ${usd(state.extras.drinksPerPersonPerDay)}/person/day, transport ${usd(state.extras.transportPerPerson)}/person`,
     `Free share toggle: ${state.groomFree ? "on" : "off"}`,
     `Totals: stay ${usd(t.lodging)}, activities ${usd(t.activities)}, food ${usd(t.food)}, drinks ${usd(t.drinks)}, transport ${usd(t.transport)}${t.setPlans ? `, set plans ${usd(t.setPlans)}` : ""} — grand total ${usd(t.total)}, per person ${usd(t.perPerson)} across ${t.payers} payer${t.payers === 1 ? "" : "s"}`,
     `Other listings the group added: ${others.map(listed).join("; ") || "none"}`,
-    `Activities not picked yet: ${unpicked.map((a) => `${a.name} (${a.category}, ${usd(a.costPerPerson)}/person)`).join("; ") || "none"}`,
+    `Activities not picked yet: ${unpicked.map(act).join("; ") || "none"}`,
   ]
     .filter(Boolean)
     .join("\n");

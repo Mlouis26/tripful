@@ -6,6 +6,7 @@ import type { Activity } from "./trip";
 export type GroupActivityView = {
   id: string; memberId: string; suggestedBy: string; name: string; category: string;
   costPerPerson: number | null; link: string | null; notes: string;
+  durationHours?: number | null | undefined;
 };
 /** Poll / itinerary id for a guest-submitted activity. */
 export const groupActivityRef = (id: string) => `u:${id}`;
@@ -14,6 +15,7 @@ export function toActivity(g: GroupActivityView): Activity {
   return {
     id: groupActivityRef(g.id), name: g.name, category: g.category, costPerPerson: g.costPerPerson ?? 0, costUnknown: g.costPerPerson == null,
     description: g.notes, notes: g.notes, website: g.link, linkType: guessLinkType(g.category), source: "group", suggestedBy: g.suggestedBy,
+    ...(g.durationHours ? { durationHours: g.durationHours } : {}),
   };
 }
 /** Guest submissions join the trip's activities so the itinerary, locks and calculator treat them like any other. */
@@ -74,6 +76,12 @@ export function closesInLabel(deadline: string | null, now = Date.now()): string
   if (days > 1) return `Closes in ${days} days`;
   const hours = Math.ceil(ms / 3600000);
   return hours > 1 ? `Closes in ${hours} hours` : "Closes within the hour";
+}
+
+/** The thumbs-up on an activity card: a Yes vote in that activity's poll. */
+export function activityLike(polls: Pick<PollView, "kind" | "refId" | "counts" | "myChoice" | "locked" | "deadline">[], refId: string, now = Date.now()) {
+  const p = polls.find((x) => x.kind === "activity" && x.refId === refId);
+  return { count: p?.counts.yes ?? 0, mine: p?.myChoice === "yes", closed: !!p && (p.locked || isClosed(p.deadline, now)) };
 }
 
 /** Guests who still have an open poll to vote on. */

@@ -33,7 +33,7 @@ describe("personalized trip generation", () => {
   });
   it("requires a reason grounded in interests or budget for every activity", () => {
     expect(personalizationContext(input)).toContain("For every activity, whyThisPick");
-    expect(personalizationContext(input)).toContain("referencing a specific selected interest or the stated budget");
+    expect(personalizationContext(input)).toContain("referencing a specific selected interest, the stated budget");
   });
   it("skip uses balanced, flexible defaults without losing where and when", () => {
     expect(surpriseTripInput(input)).toEqual({

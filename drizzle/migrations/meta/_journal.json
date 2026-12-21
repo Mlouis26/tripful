@@ -71,6 +71,13 @@
       "when": 1797820887338,
       "tag": "0009_limit_listing_link_lookups",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797892731904,
+      "tag": "0010_group_activity_duration",
+      "breakpoints": true
     }
   ]
 }

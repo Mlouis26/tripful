@@ -19,6 +19,7 @@ export type Database = {
           category: string
           cost_per_person: number | null
           created_at: string
+          duration_hours: number | null
           group_id: string
           id: string
           link: string | null
@@ -32,6 +33,7 @@ export type Database = {
           category?: string
           cost_per_person?: number | null
           created_at?: string
+          duration_hours?: number | null
           group_id: string
           id?: string
           link?: string | null
@@ -44,6 +46,7 @@ export type Database = {
           category?: string
           cost_per_person?: number | null
           created_at?: string
+          duration_hours?: number | null
           group_id?: string
           id?: string
           link?: string | null

@@ -3,6 +3,7 @@ import { NoObjectGeneratedError, Output, streamText } from "ai";
 import { z } from "zod";
 import type { Activity, Suggestions, TripInput } from "./trip";
 import { personalizationContext, setPlansContext } from "./trip";
+import { siteMentions } from "./activities";
 
 function createRunIdFetch() {
   let runId: string | undefined;
@@ -25,6 +26,7 @@ const activitySchema = z.object({
   whyThisPick: z.string(),
   linkType: z.enum(["venue", "experience", "event"]),
   bookingRequired: z.boolean(),
+  provider: z.string().nullable(),
   website: z.string().nullable(),
 });
 
@@ -40,8 +42,26 @@ function publicHost(u: URL): boolean {
   return /^[a-z0-9.-]+$/.test(h);
 }
 
-/** Never show an AI-guessed URL unless it actually loads. Redirects are followed by hand so every hop is checked. */
-async function reachable(url: string | null): Promise<string | null> {
+const PAGE_LIMIT = 300_000;
+async function readStart(res: Response): Promise<string> {
+  const reader = res.body?.getReader();
+  if (!reader) return "";
+  const dec = new TextDecoder();
+  let text = "";
+  try {
+    while (text.length < PAGE_LIMIT) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += dec.decode(value, { stream: true });
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return text;
+}
+
+/** Never show an AI-guessed URL unless it loads and the page names the business. Redirects are followed by hand so every hop is checked. */
+async function reachable(url: string | null, business: string): Promise<string | null> {
   if (!url) return null;
   try {
     const original = new URL(url);
@@ -52,15 +72,16 @@ async function reachable(url: string | null): Promise<string | null> {
       let u = original;
       for (let hop = 0; hop < 4; hop++) {
         const res = await fetch(u.toString(), { method: "GET", redirect: "manual", signal: ctrl.signal, headers: { "User-Agent": "Mozilla/5.0 Tripful link check" } });
-        res.body?.cancel().catch(() => {});
         if (res.status >= 300 && res.status < 400) {
+          res.body?.cancel().catch(() => {});
           const loc = res.headers.get("location");
           if (!loc) return null;
           u = new URL(loc, u);
           if (!publicHost(u)) return null;
           continue;
         }
-        return res.ok ? original.toString() : null;
+        if (!res.ok) { res.body?.cancel().catch(() => {}); return null; }
+        return siteMentions(business, await readStart(res), u.hostname) ? original.toString() : null;
       }
       return null;
     } finally {
@@ -70,8 +91,13 @@ async function reachable(url: string | null): Promise<string | null> {
     return null;
   }
 }
-async function verifySites<T extends { website: string | null }>(list: T[]): Promise<T[]> {
-  return Promise.all(list.map(async (a) => ({ ...a, website: await reachable(a.website) })));
+/** A business name and its link survive only together, and only when the site checks out. */
+async function verifySites<T extends { website: string | null; provider: string | null }>(list: T[]): Promise<T[]> {
+  return Promise.all(list.map(async (a) => {
+    const provider = a.provider?.trim() || null;
+    const website = provider ? await reachable(a.website, provider) : null;
+    return { ...a, website, provider: website ? provider : null };
+  }));
 }
 
 const schema = z.object({ activities: z.array(activitySchema) });
@@ -113,7 +139,8 @@ function interestRule(input: TripInput) {
 const ACTIVITY_RULE = `costPerPerson is a USD estimate (0 if free). durationHours is a realistic estimate of how long it takes (e.g. 1.5).
 linkType: "venue" for restaurants, bars and other fixed places; "event" for concerts, games and dated events; "experience" for tours, classes, private chefs and other bookable services.
 bookingRequired: true when reservations or tickets are typically needed ahead of time.
-website: the official homepage only if you are certain it exists (e.g. https://franklinbbq.com); otherwise null. Never guess or invent URLs.`;
+name: describe the activity itself in plain words (e.g. "Sunset kayak tour", "Texas barbecue lunch", "Live music bar crawl"). Never put a business, restaurant, venue, tour company or brand name in name, description or whyThisPick. Public places such as parks, beaches, neighborhoods and landmarks are fine.
+provider and website: fill both only when you are certain a specific real business offers this and you know its official homepage (e.g. provider "Franklin Barbecue", website "https://franklinbbq.com"); otherwise both are null. Never guess or invent a business name or a URL.`;
 
 async function run<T extends z.ZodTypeAny>(schemaT: T, prompt: string): Promise<z.infer<T>> {
   const result = streamText({
@@ -177,7 +204,7 @@ export async function generateSpecialRequest(input: TripInput, request: string, 
   const prompt = `${tripContext(input)}
 
 The group has a special request: "${request}"
-Return 3 or 4 real options (venues, providers or services in ${input.destination}) that match this request as closely as possible, including any budget, day or cuisine mentioned.
+Return 3 or 4 options in ${input.destination} that match this request as closely as possible, including any budget, day or cuisine mentioned.
 Do not repeat any of these: ${exclude.join("; ") || "none"}.
 Set "interest" to "Special requests".
 ${ACTIVITY_RULE} Keep description to one or two short sentences and mention how it fits the request.`;

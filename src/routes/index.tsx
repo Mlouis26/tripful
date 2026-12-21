@@ -12,7 +12,7 @@ import { TripDatesPicker } from "@/components/TripDatesPicker";
 import { TripPlanner } from "@/components/TripPlanner";
 import { SetPlansEditor } from "@/components/SetPlans";
 import { generateTrip } from "@/lib/trip.functions";
-import { defaultExtras, flightFormDates, groupVibeOptions, interestOptions, lodgingOptions, paceOptions, surpriseTripInput, tripDays, tripTypes, usd, type GroupVibe, type Lodging, type Pace, type SetPlan, type TripInput, type TripState, type TripType } from "@/lib/trip";
+import { defaultExtras, flightFormDates, groupVibeOptions, interestOptions, lodgingOptions, paceOptions, surpriseTripInput, tripDays, tripTypes, usd, type Activity, type GroupVibe, type Lodging, type Pace, type SetPlan, type TripInput, type TripState, type TripType } from "@/lib/trip";
 import { clearTripSnapshot, loadTripSnapshot } from "@/lib/trip-store";
 import { cn } from "@/lib/utils";
 import { SignInPrompt, useTripAuth } from "@/components/TripAuth";
@@ -61,6 +61,7 @@ function Index() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [trip, setTrip] = useState<TripState | null>(null);
+  const keptActivities = useRef<Activity[]>([]);
   const [form, setForm] = useState<PlanningForm>(() => {
     const a = new Date(Date.now() + 30 * 86400000);
     const b = new Date(a.getTime() + 3 * 86400000);
@@ -162,7 +163,9 @@ function Index() {
     try {
       const res = await gen({ data: input });
       if (!res.ok) return setError(res.error);
-      setTrip({ input, suggestions: res.suggestions, selectedStayId: null, selectedActivityIds: [], extras: defaultExtras, groomFree: false });
+      // Activities the user added themselves survive "Edit trip" and a rebuild.
+      const own = keptActivities.current;
+      setTrip({ input, suggestions: { ...res.suggestions, activities: [...res.suggestions.activities, ...own] }, selectedStayId: null, selectedActivityIds: [], extras: defaultExtras, groomFree: false });
       window.scrollTo({ top: 0 });
     } catch {
       setError("Something went wrong. Please try again.");
@@ -183,7 +186,7 @@ function Index() {
 
   if (restoreError) return <main className="mx-auto max-w-xl px-4 py-12"><p role="alert">{restoreError}</p><div className="mt-4 flex gap-2"><Button asChild><Link to="/" search={{ new: true }}>Start a new trip</Link></Button><Button asChild variant="outline"><Link to="/auth">Sign in</Link></Button></div></main>;
   if (!restored) return <main className="mx-auto max-w-xl px-4 py-12"><p role="status">Loading your trip…</p></main>;
-  if (trip) return <main className="min-h-screen"><div className="mx-auto max-w-5xl px-4 pt-3"><SaveIndicator status={autosave.status} retry={autosave.flush} /><SignInPrompt beforeSignIn={autosave.flush} /></div><TripPlanner initial={trip} invited={invited} onInvited={() => { markInvited(activeTripId()); setInvited(wasInvited(activeTripId())); }} onChange={(t) => { setTrip(t); setSetPlans(t.input.setPlans ?? []); setFlights(t.input.flights ?? []); }} onReset={() => { clearTripSnapshot(); setTrip(null); }} /></main>;
+  if (trip) return <main className="min-h-screen"><div className="mx-auto max-w-5xl px-4 pt-3"><SaveIndicator status={autosave.status} retry={autosave.flush} /><SignInPrompt beforeSignIn={autosave.flush} /></div><TripPlanner initial={trip} invited={invited} onInvited={() => { markInvited(activeTripId()); setInvited(wasInvited(activeTripId())); }} onChange={(t) => { setTrip(t); setSetPlans(t.input.setPlans ?? []); setFlights(t.input.flights ?? []); }} onReset={() => { keptActivities.current = trip.suggestions.activities.filter((a) => a.source === "user"); clearTripSnapshot(); setTrip(null); }} /></main>;
 
   return (
     <main className="min-h-screen">

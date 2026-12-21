@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
-import { AlertTriangle, CalendarDays, Check, Clock, ExternalLink, Globe, Loader2, Lock, MapPin, RefreshCw, Share2, Sparkles, Star, Ticket, Users, Moon, Crown, Plane, Vote, Wand2 } from "lucide-react";
+import { AlertTriangle, CalendarDays, Check, Loader2, Lock, RefreshCw, Share2, Sparkles, Users, Moon, Crown, Plane, Vote, Wand2 } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
-import { BLOCKED_MESSAGE, DraggableActivity, ItineraryBoard, ItineraryDnd, SlotPicker } from "@/components/Itinerary";
+import { BLOCKED_MESSAGE, DraggableActivity, ItineraryBoard, ItineraryDnd } from "@/components/Itinerary";
+import { ActivityCard, ActivityFormDialog, AddActivityCard } from "@/components/Activities";
+import { PRICE_NOTE, activityToForm, money, userActivity } from "@/lib/activities";
 import { SetPlanDialog, planSummary } from "@/components/SetPlans";
 import { toast } from "sonner";
 import assistantMark from "@/assets/assistant-mark.png";
@@ -13,7 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { saveTripSnapshot } from "@/lib/trip-store";
 import {
-  activityLinks, calcTotals, placeActivity, plannedActivityIds, setPlanSlots, slots, splitSetPlans, tripDays, usd, tripTypeLabel,
+  calcTotals, pickedPerPerson, placeActivity, plannedActivityIds, removeFromItinerary, setPlanSlots, slots, splitSetPlans, tripDays, usd, tripTypeLabel,
   type Activity, type Itinerary, type SetPlan, type TripState,
 } from "@/lib/trip";
 import { moreActivities, saveTrip, specialRequest } from "@/lib/trip.functions";
@@ -27,7 +29,12 @@ import { useTapOnly } from "@/hooks/use-tap-only";
 import type { PollKind } from "@/lib/group";
 
 /** Present on a group trip: lets the organizer turn options into poll items. */
-export type VoteHooks = { canAdd: boolean; has: (kind: PollKind, refId: string) => boolean; add: (kind: PollKind, refId: string, label: string) => void };
+export type VoteHooks = {
+  canAdd: boolean; has: (kind: PollKind, refId: string) => boolean; add: (kind: PollKind, refId: string, label: string) => void;
+  /** Thumbs-up on an activity card: a Yes vote, open to every member. */
+  like: (refId: string) => { count: number; mine: boolean; closed: boolean };
+  toggleLike: (refId: string, on: boolean) => Promise<void>;
+};
 
 function VoteButton({ vote, kind, refId, label }: { vote?: VoteHooks | undefined; kind: PollKind; refId: string; label: string }) {
   if (!vote) return null;
@@ -41,7 +48,10 @@ function VoteButton({ vote, kind, refId, label }: { vote?: VoteHooks | undefined
 }
 
 /** Present on a group trip: guest-submitted activities. */
-export type GroupHooks = { addButton: React.ReactNode; settings?: React.ReactNode; actions: (a: Activity) => React.ReactNode };
+export type GroupHooks = {
+  onAdd: () => void; settings?: React.ReactNode; mine: (a: Activity) => boolean;
+  onEdit: (a: Activity) => (() => void) | undefined; onRemove: (a: Activity) => (() => void) | undefined;
+};
 
 export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group, groupActivities, invited, onInvited }: {
   initial: TripState; onReset?: () => void; vote?: VoteHooks; group?: GroupHooks; groupActivities?: Activity[];
@@ -135,10 +145,11 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
   async function regenerate() {
     setBusy("regen");
     try {
-      const keep = suggestions.activities.filter((a) => planned.includes(a.id));
+      // Anything a person added is never replaced by fresh ideas.
+      const keep = suggestions.activities.filter((a) => planned.includes(a.id) || a.source === "user" || a.source === "group");
       const fresh = await fetchMore({ count: Math.max(4, 10 - keep.length) });
       setState((s) => ({ ...s, suggestions: { ...s.suggestions, activities: [...keep, ...fresh] } }));
-      toast.success("Fresh activity ideas", { description: "Anything on your itinerary was kept." });
+      toast.success("Fresh activity ideas", { description: "Your itinerary and anything your group added were kept." });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't regenerate.");
     } finally {
@@ -210,25 +221,45 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
     el.focus({ preventScroll: true });
   };
 
-  const aiActs = suggestions.activities.filter((a) => a.source !== "group");
-  const groupActs = suggestions.activities.filter((a) => a.source === "group");
-  const renderCard = (a: Activity) => (
-    <DraggableActivity key={a.id} id={a.id} enabled={!tapOnly}>
-      <ActivityCard
-        a={a}
-        tap={tapOnly}
-        state={state}
-        place={placeOf(a.id)}
-        ticked={!placeOf(a.id) && state.selectedActivityIds.includes(a.id)}
-        loadingMore={busy === a.id}
-        disabled={!!busy}
-        onPlace={(key) => setItinerary(placeActivity(itinerary, a.id, key))}
-        onUntick={() => setState((s) => ({ ...s, selectedActivityIds: s.selectedActivityIds.filter((x) => x !== a.id) }))}
-        onMore={a.source === "group" ? undefined : () => moreLike(a)}
-        extra={<><VoteButton vote={vote} kind="activity" refId={a.id} label={a.name} />{a.source === "group" && group?.actions(a)}</>}
-      />
-    </DraggableActivity>
-  );
+  // Activities the trip's owner added: saved with the trip like everything else here.
+  const [actForm, setActForm] = useState<{ editing: Activity | null } | null>(null);
+  const saveOwn = (a: Activity) =>
+    setState((s) => {
+      const list = s.suggestions.activities;
+      return { ...s, suggestions: { ...s.suggestions, activities: list.some((x) => x.id === a.id) ? list.map((x) => (x.id === a.id ? a : x)) : [...list, a] } };
+    });
+  const removeOwn = (id: string) =>
+    setState((s) => ({
+      ...s, itinerary: removeFromItinerary(s.itinerary ?? {}, id), selectedActivityIds: s.selectedActivityIds.filter((x) => x !== id),
+      suggestions: { ...s.suggestions, activities: s.suggestions.activities.filter((x) => x.id !== id) },
+    }));
+
+  const added = (a: Activity) => a.source === "user" || a.source === "group";
+  const aiActs = suggestions.activities.filter((a) => !added(a));
+  const addedActs = suggestions.activities.filter(added);
+  const canAddOwn = !!group || !readOnly;
+  const renderCard = (a: Activity) => {
+    const own = a.source === "user" && !readOnly;
+    return (
+      <DraggableActivity key={a.id} id={a.id} enabled={!tapOnly}>
+        <ActivityCard
+          a={a}
+          grab={!tapOnly}
+          state={state}
+          viewer={{ guest: !!readOnly, mine: !!group?.mine(a) }}
+          place={placeOf(a.id)}
+          ticked={!placeOf(a.id) && state.selectedActivityIds.includes(a.id)}
+          showLike={!!vote || !readOnly}
+          like={vote ? { ...vote.like(a.id), toggle: (on) => vote.toggleLike(a.id, on) } : undefined}
+          onPlace={(key) => setItinerary(placeActivity(itinerary, a.id, key))}
+          onUntick={() => setState((s) => ({ ...s, selectedActivityIds: s.selectedActivityIds.filter((x) => x !== a.id) }))}
+          more={added(a) || readOnly ? undefined : { run: () => moreLike(a), loading: busy === a.id, disabled: !!busy }}
+          onEdit={own ? () => setActForm({ editing: a }) : a.source === "group" ? group?.onEdit(a) : undefined}
+          onRemove={own ? () => removeOwn(a.id) : a.source === "group" ? group?.onRemove(a) : undefined}
+        />
+      </DraggableActivity>
+    );
+  };
   return (
     <div className="pb-48">
       <header id="trip-details" tabIndex={-1} className="mx-auto max-w-5xl scroll-mt-4 px-4 pt-8 outline-hidden">
@@ -297,26 +328,18 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
               <h2 className="text-2xl font-extrabold">Activities</h2>
               <p className="text-sm text-muted-foreground">{tapOnly ? "Tap “Add to itinerary” on any activity, then pick the day and time." : "Drag a card onto a day below, or tap “Add to itinerary”."}</p>
             </div>
-            <Button variant="outline" className="rounded-full" onClick={regenerate} disabled={!!busy}>
-              {busy === "regen" ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}Regenerate
-            </Button>
+            {!readOnly && (
+              <Button variant="outline" className="min-h-11 rounded-full" onClick={regenerate} disabled={!!busy}>
+                {busy === "regen" ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}Regenerate
+              </Button>
+            )}
           </div>
-          {group && (
-            <div className="mt-6 rounded-3xl border-2 border-dashed border-accent bg-accent/10 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="flex items-center gap-2 text-lg font-extrabold"><Users className="size-5" />Suggested by the group</h3>
-                  <p className="text-sm text-muted-foreground">Anyone on the trip can add ideas. They're priced once they're on the itinerary or locked in.</p>
-                </div>
-                <div className="flex flex-wrap items-center gap-3">{group.settings}{group.addButton}</div>
-              </div>
-              {groupActs.length ? (
-                <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{groupActs.map(renderCard)}</div>
-              ) : (
-                <p className="mt-3 text-sm text-muted-foreground">No suggestions yet — be the first.</p>
-              )}
-            </div>
-          )}
+          <div className="mt-4 rounded-2xl bg-secondary px-4 py-3 text-secondary-foreground">
+            <p className="text-lg font-extrabold" aria-live="polite">Picked so far: {money(pickedPerPerson(state))} / person</p>
+            <p className="text-sm">
+              {planned.length ? `From ${planned.length} ${planned.length === 1 ? "activity" : "activities"} on your itinerary.` : "Nothing on your itinerary yet."} Estimates only. {PRICE_NOTE}
+            </p>
+          </div>
 
           {!readOnly && (
             <div className="mt-6 rounded-2xl bg-card p-4 shadow-card">
@@ -336,6 +359,19 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
               <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{list.map(renderCard)}</div>
             </div>
           ))}
+
+          {(canAddOwn || addedActs.length > 0) && (
+            <div className="mt-6">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <h3 className="flex items-center gap-2 text-sm font-bold uppercase tracking-widest text-primary"><Users className="size-4" aria-hidden="true" />Added by your group</h3>
+                {group?.settings}
+              </div>
+              <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {addedActs.map(renderCard)}
+                {canAddOwn && <AddActivityCard onClick={() => (group ? group.onAdd() : setActForm({ editing: null }))} />}
+              </div>
+            </div>
+          )}
         </section>
 
         <section className="mx-auto mt-10 max-w-5xl px-4">
@@ -396,6 +432,21 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
         </label>
       </section>
 
+      {actForm && (
+        <ActivityFormDialog
+          key={actForm.editing?.id ?? "new"}
+          open
+          onOpenChange={(o) => { if (!o) setActForm(null); }}
+          shared={false}
+          people={input.people}
+          initial={actForm.editing ? activityToForm(actForm.editing) : null}
+          onSubmit={(d) => {
+            saveOwn(userActivity(d, actForm.editing?.id ?? `m:${crypto.randomUUID()}`));
+            toast.success(actForm.editing ? "Saved" : "Activity added", { description: "It's saved with your trip." });
+          }}
+        />
+      )}
+
       <div className="fixed inset-x-0 bottom-0 z-40 bg-ink text-ink-foreground shadow-pop">
         <div className="mx-auto max-w-5xl px-4 py-3">
           <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs opacity-75">
@@ -444,62 +495,4 @@ function groupBy(list: Activity[]): [string, Activity[]][] {
     m.set(k, [...(m.get(k) ?? []), a]);
   }
   return [...m.entries()];
-}
-
-const linkIcon = { map: MapPin, web: Globe, reviews: Star } as const;
-
-function ActivityCard({
-  a, state, tap = false, place, ticked, loadingMore, disabled, onPlace, onUntick, onMore, extra,
-}: {
-  a: Activity; state: TripState; tap?: boolean; place: string | null; ticked: boolean; loadingMore: boolean; disabled: boolean;
-  onPlace: (key: string) => void; onUntick: () => void; onMore?: (() => void) | undefined; extra?: React.ReactNode;
-}) {
-  const links = activityLinks(a, state.input);
-  const mine = a.source === "group";
-  return (
-    <div className={cn("flex h-full flex-col rounded-2xl border-2 bg-card p-4 shadow-card transition", !tap && "cursor-grab active:cursor-grabbing", place || ticked ? "border-accent" : "border-transparent hover:border-border")}>
-      <div className="flex items-start justify-between gap-2">
-        <span className="font-semibold">{a.name}</span>
-        <span className="shrink-0 text-right text-sm font-semibold">
-          {a.costUnknown ? <span className="font-normal text-muted-foreground">Cost TBD</span> : <>~{usd(a.costPerPerson)}<span className="font-normal text-muted-foreground">/pp</span></>}
-          <span className="block text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Estimate</span>
-        </span>
-      </div>
-      <div className="mt-1 flex flex-wrap gap-1.5 text-xs font-medium text-muted-foreground">
-        <span className={cn("rounded-full px-2 py-0.5 font-semibold", mine ? "bg-accent text-accent-foreground" : "bg-secondary text-secondary-foreground")}>
-          {mine ? `Suggested by ${a.suggestedBy ?? "the group"}` : "AI suggested"}
-        </span>
-        <span className="rounded-full bg-muted px-2 py-0.5">{a.category}</span>
-        {!!a.durationHours && <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5"><Clock className="size-3" />~{Math.round(a.durationHours * 10) / 10}h</span>}
-        {a.bookingRequired && <span className="inline-flex items-center gap-1 rounded-full bg-destructive/10 px-2 py-0.5 text-destructive"><Ticket className="size-3" />Booking required</span>}
-      </div>
-      {a.description && <p className="mt-2 flex-1 text-sm text-muted-foreground">{a.description}</p>}
-      {a.whyThisPick && <p className="mt-2 text-sm text-muted-foreground"><span className="font-semibold text-primary">Why this pick: </span>{a.whyThisPick}</p>}
-      {!a.description && <div className="flex-1" />}
-      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm" onPointerDown={(e) => e.stopPropagation()}>
-        {links.map((l) => {
-          const Icon = linkIcon[l.icon];
-          return (
-            <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">
-              <Icon className="size-3.5" />{l.label}
-            </a>
-          );
-        })}
-      </div>
-      <div className={cn("mt-3 flex flex-wrap items-center gap-2", tap && "[&_button]:min-h-11")} onPointerDown={(e) => e.stopPropagation()}>
-        {place ? (
-          <SlotPicker state={state} onPick={onPlace} label={place} variant="default" tap={tap} />
-        ) : (
-          <SlotPicker state={state} onPick={onPlace} tap={tap} />
-        )}
-        {ticked && <Button size="sm" variant="ghost" className="rounded-full" onClick={onUntick}><Check className="size-4" />In budget · remove</Button>}
-        {onMore && (
-          <Button size="sm" variant="ghost" className="rounded-full" onClick={onMore} disabled={disabled}>
-            {loadingMore ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}More like this
-          </Button>
-        )}
-        {extra}
-      </div>
-    </div>
-  );
 }
