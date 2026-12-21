@@ -51,7 +51,7 @@ export function FlightsSection({ state, readOnly, update, optionActions }: {
           const mode = choice[r.city] ?? (r.flight?.status === "booked" ? "booked" : "looking");
           const isOutside = outside.find((x) => x.flight.city === r.city);
           return (
-            <div key={r.city} className="flex flex-col gap-3 rounded-2xl bg-card p-4 shadow-card">
+            <div key={r.optionId ?? r.city} className="flex flex-col gap-3 rounded-2xl bg-card p-4 shadow-card">
               <div>
                 <h3 className="break-words font-semibold">{r.city} → {input.destination}</h3>
                 <p className="text-sm text-muted-foreground">

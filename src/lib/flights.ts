@@ -104,7 +104,8 @@ export type FlightRow = {
 export function flightRows(input: FlightInput): FlightRow[] {
   const origins = input.origins ?? [];
   const rows: FlightRow[] = origins.map((o, i) => {
-    const flight = flightForCity(input, o.city);
+    // A city listed twice shares one saved flight: only its first row carries it, so it is never counted twice.
+    const flight = origins.findIndex((x) => x.city === o.city) === i ? flightForCity(input, o.city) : undefined;
     return { city: o.city, travelers: flight?.travelers ?? o.travelers, optionId: `${i}:${o.city}`, origin: o, flight };
   });
   for (const flight of input.flights ?? []) {

@@ -21,7 +21,7 @@ async function resolveAddresses(host: string, signal: AbortSignal): Promise<stri
       if (NO_RECORDS.has(String((e as { code?: unknown } | null)?.code))) return [] as string[];
       throw e;
     });
-    const expired = new Promise<never>((_, reject) => { setTimeout(() => reject(new Error("dns timeout")), 3000); });
+    const expired = new Promise<never>((_, reject) => { signal.addEventListener("abort", () => reject(new Error("dns timeout")), { once: true }); });
     const found = (await Promise.race([Promise.all([settle(dns.resolve4(host)), settle(dns.resolve6(host))]), expired])).flat();
     if (found.length) return found;
   } catch {
@@ -62,14 +62,12 @@ async function readCapped(res: Response): Promise<string> {
   return new TextDecoder("utf-8").decode(all);
 }
 
-async function fetchPage(url: string): Promise<{ html: string } | { redirect: string }> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  try {
-    await assertPublicHost(new URL(url).hostname, controller.signal);
+async function fetchPage(url: string, signal: AbortSignal): Promise<{ html: string } | { redirect: string }> {
+  {
+    await assertPublicHost(new URL(url).hostname, signal);
     const res = await fetch(url, {
       redirect: "manual",
-      signal: controller.signal,
+      signal,
       headers: { "user-agent": USER_AGENT, accept: "text/html,application/xhtml+xml", "accept-language": "en-US,en;q=0.8" },
     });
     if (res.status >= 300 && res.status < 400) {
@@ -84,8 +82,6 @@ async function fetchPage(url: string): Promise<{ html: string } | { redirect: st
     const type = (res.headers.get("content-type") ?? "").toLowerCase();
     if (!type.startsWith("text/html") && !type.startsWith("application/xhtml+xml")) { await res.body?.cancel().catch(() => {}); throw new Refused("nothing"); }
     return { html: await readCapped(res) };
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -94,9 +90,12 @@ export async function readListingLink(raw: string): Promise<ListingLookup> {
   if (!site) return { status: "unsupported" };
   let url = new URL(raw.trim()).href;
   let triedCanonical = false;
+  // One 5 second budget for the whole lookup, redirects and the canonical page included.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
     for (let i = 0; i < MAX_REQUESTS; i++) {
-      const page = await fetchPage(url);
+      const page = await fetchPage(url, controller.signal);
       if ("redirect" in page) {
         // Only followed when it stays on the same site; a hop anywhere else ends the lookup.
         if (listingSite(page.redirect) !== site) return { status: "nothing" };
@@ -117,6 +116,8 @@ export async function readListingLink(raw: string): Promise<ListingLookup> {
     // Timeouts and network errors. The link itself is deliberately not logged.
     console.error("Listing link lookup failed:", e instanceof Error ? e.name : "unknown error");
     return { status: "failed" };
+  } finally {
+    clearTimeout(timer);
   }
 }
 

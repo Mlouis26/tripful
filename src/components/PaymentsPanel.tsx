@@ -263,13 +263,13 @@ function Settings({ g, creds, trip, s, milestones, refresh }: { g: GroupView; cr
         </div>
         {cities.length ? (
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            {fares.map((f) => f.source === "booked" || f.source === "selected" ? (
-              <p key={f.city} className="flex min-h-9 items-center justify-between gap-2 text-sm">
+            {fares.map((f, i) => f.source === "booked" || f.source === "selected" ? (
+              <p key={`${i}:${f.city}`} className="flex min-h-9 items-center justify-between gap-2 text-sm">
                 <span>Round trip from <strong>{f.city}</strong> <span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-semibold text-secondary-foreground">{flightStatusLabel[f.source]} · entered</span></span>
                 <span className="shrink-0 font-semibold">{money(f.fare)} × {f.travelers}</span>
               </p>
             ) : (
-              <label key={f.city} className="flex items-center justify-between gap-2 text-sm">
+              <label key={`${i}:${f.city}`} className="flex items-center justify-between gap-2 text-sm">
                 <span>Round trip from <strong>{f.city}</strong> <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">Estimate</span></span>
                 <Input type="number" min="0" className="h-9 w-28" value={d.fares?.[f.city] ?? ""} placeholder="$"
                   onChange={(e) => setD({ ...d, fares: { ...(d.fares ?? {}), [f.city]: Math.max(0, Number(e.target.value) || 0) } })} />

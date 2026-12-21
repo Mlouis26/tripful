@@ -126,6 +126,12 @@ describe("saved flights on a trip", () => {
     expect(rows.map((r) => [r.city, r.optionId, r.travelers, !!r.flight])).toEqual([["NYC", "0:NYC", 1, false], ["ATL", null, 3, true]]);
   });
 
+  it("counts a saved flight once when the same city is listed twice", () => {
+    const twice = { ...input, origins: [{ city: "ATL", travelers: 3 }, { city: "ATL", travelers: 2 }], flights: [saved()] };
+    expect(flightRows(twice).map((r) => [r.optionId, r.travelers, !!r.flight])).toEqual([["0:ATL", 3, true], ["1:ATL", 2, false]]);
+    expect(flightTotals(twice, { ATL: 500 })).toMatchObject({ entered: 960, estimated: 1000, total: 1960 });
+  });
+
   it("survives Skip, surprise me even though departure cities are dropped", () => {
     const surprised = surpriseTripInput({ ...input, flights: [saved()] });
     expect(surprised.origins).toBeUndefined();
