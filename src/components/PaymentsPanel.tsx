@@ -10,7 +10,7 @@ import type { GroupCreds } from "@/lib/group-store";
 import type { GroupView } from "@/lib/group";
 import { deletePayment, recordPayment, savePaymentSettings, setMemberOrigin } from "@/lib/group.functions";
 import {
-  cashAppLink, costChanged, defaultMilestones, memberShares, methodLabels, nextDue, paymentReminder, scheduleFor, statusOf, venmoLink,
+  canRecordPaymentFor, cashAppLink, costChanged, defaultMilestones, memberShares, methodLabels, nextDue, paymentReminder, scheduleFor, statusOf, venmoLink,
   type Milestone, type PaymentMethod, type PaymentSettings, type Status,
 } from "@/lib/payments";
 import type { TripState } from "@/lib/trip";
@@ -41,7 +41,8 @@ export function PaymentsPanel({ g, creds, trip, refresh, copy }: {
     const paid = pays.reduce((a, p) => a + p.amount, 0);
     return { m, owed, pays, paid, balance: Math.max(0, owed - paid), status: statusOf(owed, paid), due: nextDue(owed, paid, milestones), changed: costChanged(owed, pays) };
   });
-  const totalCost = Object.values(shares).reduce((a, b) => a + b, 0);
+  // The organizer collects the money, so their own share is not part of what there is to collect.
+  const totalCost = rows.filter((r) => canRecordPaymentFor(r.m)).reduce((a, r) => a + r.owed, 0);
   const pct = totalCost > 0 ? Math.min(100, (g.collected / totalCost) * 100) : 0;
   const changedCount = rows.filter((r) => r.changed).length;
 
@@ -53,7 +54,7 @@ export function PaymentsPanel({ g, creds, trip, refresh, copy }: {
       <section className="rounded-3xl bg-card p-5 shadow-card">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
-            <p className="text-sm font-semibold text-muted-foreground">Collected</p>
+            <p className="text-sm font-semibold text-muted-foreground">Collected from guests</p>
             <p className="font-display text-3xl font-extrabold">{money(g.collected)} <span className="text-base font-semibold text-muted-foreground">of {money(totalCost)}</span></p>
           </div>
           <p className="text-sm font-bold">{Math.round(pct)}%</p>
@@ -73,7 +74,7 @@ export function PaymentsPanel({ g, creds, trip, refresh, copy }: {
       {isOrg && (
         <Button
           variant="hero" className="rounded-full"
-          onClick={() => copy(paymentReminder(trip.input.destination, rows.map((r) => ({ name: r.m.name, balance: r.balance, due: r.due })), s), "Payment reminder copied — paste it in your group chat")}
+          onClick={() => copy(paymentReminder(trip.input.destination, rows.filter((r) => canRecordPaymentFor(r.m)).map((r) => ({ name: r.m.name, balance: r.balance, due: r.due })), s), "Payment reminder copied — paste it in your group chat")}
         >
           <Copy className="size-4" />Send reminder
         </Button>
@@ -116,19 +117,31 @@ function OrgTable({ g, creds, rows, refresh, trip, s }: { g: GroupView; creds: G
                       </select>
                     )}
                     {r.changed && <p className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-destructive"><AlertTriangle className="size-3" />Was {money(r.changed.was)}, now {money(r.changed.now)}</p>}
-                    {r.due && r.balance > 0.5 && <p className="text-xs text-muted-foreground">{money(r.due.amount)} due {day(r.due.dueDate)}</p>}
+                    {!canRecordPaymentFor(r.m) && <p className="mt-1 text-xs text-muted-foreground">Organizer. You collect the money, so your own share isn't marked as received.</p>}
+                    {canRecordPaymentFor(r.m) && r.due && r.balance > 0.5 && <p className="text-xs text-muted-foreground">{money(r.due.amount)} due {day(r.due.dueDate)}</p>}
                   </td>
                   <td className="px-3 py-3 text-right tabular-nums">{money(r.owed)}</td>
-                  <td className="px-3 py-3 text-right tabular-nums">{money(r.paid)}</td>
-                  <td className="px-3 py-3 text-right font-bold tabular-nums">{money(r.balance)}</td>
-                  <td className="px-3 py-3"><StatusBadge s={r.status} /></td>
-                  <td className="px-3 py-3 text-right">
-                    <Button size="sm" variant="outline" className="rounded-full" onClick={() => setOpen(open === r.m.id ? null : r.m.id)}>
-                      <Plus className="size-4" />Payment
-                    </Button>
-                  </td>
+                  {canRecordPaymentFor(r.m) ? (
+                    <>
+                      <td className="px-3 py-3 text-right tabular-nums">{money(r.paid)}</td>
+                      <td className="px-3 py-3 text-right font-bold tabular-nums">{money(r.balance)}</td>
+                      <td className="px-3 py-3"><StatusBadge s={r.status} /></td>
+                      <td className="px-3 py-3 text-right">
+                        <Button size="sm" variant="outline" className="rounded-full" onClick={() => setOpen(open === r.m.id ? null : r.m.id)}>
+                          <Plus className="size-4" />Payment
+                        </Button>
+                      </td>
+                    </>
+                  ) : (
+                    <>
+                      <td className="px-3 py-3 text-right text-muted-foreground">—</td>
+                      <td className="px-3 py-3 text-right text-muted-foreground">—</td>
+                      <td className="px-3 py-3"><span className="inline-flex rounded-full bg-muted px-2.5 py-0.5 text-xs font-bold text-muted-foreground">Organizer</span></td>
+                      <td className="px-3 py-3" />
+                    </>
+                  )}
                 </tr>
-                {open === r.m.id && (
+                {open === r.m.id && canRecordPaymentFor(r.m) && (
                   <tr className="bg-muted/30">
                     <td colSpan={6} className="px-4 py-3">
                       <RecordForm g={g} creds={creds} row={r} onDone={() => { setOpen(null); refresh(); }} />
@@ -285,8 +298,9 @@ function Settings({ g, creds, trip, s, milestones, refresh }: { g: GroupView; cr
           <span className="font-bold">Who goes free?</span>
           <select className="mt-1 block h-9 rounded-md border bg-background px-2" value={d.honoreeId ?? ""} onChange={(e) => setD({ ...d, honoreeId: e.target.value || null })}>
             <option value="">Nobody picked yet</option>
-            {g.members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            {g.members.filter((m) => !m.isOrganizer).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select>
+          <span className="mt-1 block text-xs text-muted-foreground">Pick a guest who has joined. The organizer can't be the one who goes free.</span>
         </label>
       )}
 

@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { TripState } from "./trip";
-import type { PaymentMethod, PaymentRow, PaymentSettings } from "./payments";
+import { canGoFree, canRecordPaymentFor, HONOREE_ERROR, OWN_PAYMENT_ERROR, type PaymentMethod, type PaymentRow, type PaymentSettings } from "./payments";
 import type { Choice, GroupActivityView, GroupView, MemberView, PollKind, PollView } from "./group";
 
 // No accounts: each guest gets a random token kept in their browser; only its hash is stored.
@@ -219,6 +219,10 @@ export const savePaymentSettings = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const db = await verify(data, true);
+    if (data.settings.honoreeId) {
+      const { data: ms } = await db.from("group_members").select("id, is_organizer").eq("group_id", data.groupId);
+      if (!canGoFree(data.settings.honoreeId, (ms ?? []).map((m) => ({ id: m.id, isOrganizer: m.is_organizer })))) throw new Error(HONOREE_ERROR);
+    }
     const { error } = await db.from("trip_groups").update({ payment_settings: data.settings as never }).eq("id", data.groupId);
     if (error) throw new Error("Couldn't save payment settings.");
     return { ok: true };
@@ -244,8 +248,9 @@ export const recordPayment = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const db = await verify(data, true);
-    const { data: m } = await db.from("group_members").select("id").eq("id", data.targetId).eq("group_id", data.groupId).maybeSingle();
+    const { data: m } = await db.from("group_members").select("id, is_organizer").eq("id", data.targetId).eq("group_id", data.groupId).maybeSingle();
     if (!m) throw new Error("Guest not found.");
+    if (!canRecordPaymentFor({ isOrganizer: m.is_organizer })) throw new Error(OWN_PAYMENT_ERROR);
     const { error } = await db.from("payments").insert({
       group_id: data.groupId, member_id: data.targetId, amount: data.amount, method: data.method, note: data.note, owed_at_record: data.owedAtRecord,
     });

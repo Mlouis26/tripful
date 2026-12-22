@@ -55,6 +55,17 @@ export function memberShares(trip: TripState, members: { id: string; origin?: st
   return out;
 }
 
+/** The organizer collects the money, so nobody may mark the organizer's own share as received. */
+export function canRecordPaymentFor(target: { isOrganizer: boolean }) {
+  return !target.isOrganizer;
+}
+/** The free share goes to a guest who joined the trip, never to the organizer who picks it. */
+export function canGoFree(honoreeId: string | null | undefined, members: { id: string; isOrganizer: boolean }[]) {
+  return !honoreeId || members.some((m) => m.id === honoreeId && !m.isOrganizer);
+}
+export const OWN_PAYMENT_ERROR = "You collect the money, so you can't mark your own share as received.";
+export const HONOREE_ERROR = "The person who goes free has to be a guest, not the organizer.";
+
 export function statusOf(owed: number, paid: number): Status {
   if (paid > 0 && paid >= owed - 0.5) return "Paid";
   if (paid > 0) return "Partial";

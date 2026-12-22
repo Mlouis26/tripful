@@ -30,14 +30,15 @@ export const getPhoneAuthConfig = createServerFn({ method: "GET" }).handler(() =
 export const requestPhoneSignInCode = createServerFn({ method: "POST" })
   .inputValidator((input) => requestSchema.parse(input))
   .handler(async ({ data }) => {
-    const { consumePhoneCodeRequest } = await import("./phone-request-limit.server");
-    const limit = await consumePhoneCodeRequest(data.phone);
+    const { phoneCodeAllowed, recordPhoneCodeSent } = await import("./phone-request-limit.server");
+    const limit = await phoneCodeAllowed(data.phone);
     if (!limit.allowed) return { ok: false as const, error: limit.error };
     const url = process.env["SUPABASE_URL"];
     const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
     if (!url || !key) return { ok: false as const, error: "Phone sign-in is not configured yet. Please use email or Google meanwhile." };
     const { error } = await publicAuthClient(url, key).auth.signInWithOtp({ phone: data.phone, options: { captchaToken: data.captchaToken } });
     if (error) return { ok: false as const, error: phoneAuthError(error) };
+    await recordPhoneCodeSent(data.phone);
     return { ok: true as const };
   });
 
@@ -45,8 +46,8 @@ export const requestPhoneLinkCode = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => z.object({ phone: phoneSchema }).parse(input))
   .handler(async ({ data }) => {
-    const { consumePhoneCodeRequest } = await import("./phone-request-limit.server");
-    const limit = await consumePhoneCodeRequest(data.phone);
+    const { phoneCodeAllowed, recordPhoneCodeSent } = await import("./phone-request-limit.server");
+    const limit = await phoneCodeAllowed(data.phone);
     if (!limit.allowed) return { ok: false as const, error: limit.error };
     const url = process.env["SUPABASE_URL"];
     const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
@@ -61,5 +62,6 @@ export const requestPhoneLinkCode = createServerFn({ method: "POST" })
       const body = await response.json().catch(() => null) as { message?: string; msg?: string; error_description?: string } | null;
       return { ok: false as const, error: phoneAuthError(new Error(body?.message ?? body?.msg ?? body?.error_description ?? "Could not add this phone number.")) };
     }
+    await recordPhoneCodeSent(data.phone);
     return { ok: true as const };
   });

@@ -33,3 +33,19 @@ describe("payments", () => {
     expect(costChanged(450, [{ id: "p", memberId: "a", amount: 100, method: "cash", note: "", owedAtRecord: 400, receivedAt: "2026-10-01" }])).toEqual({ was: 400, now: 450 });
   });
 });
+
+describe("who the organizer may credit", () => {
+  const members = [{ id: "org", isOrganizer: true }, { id: "guest", isOrganizer: false }];
+  it("never lets the organizer's own share be marked as received", async () => {
+    const { canRecordPaymentFor } = await import("./payments");
+    expect(canRecordPaymentFor(members[0]!)).toBe(false);
+    expect(canRecordPaymentFor(members[1]!)).toBe(true);
+  });
+  it("only lets a guest who joined go free", async () => {
+    const { canGoFree } = await import("./payments");
+    expect(canGoFree("guest", members)).toBe(true);
+    expect(canGoFree("org", members)).toBe(false);
+    expect(canGoFree("stranger", members)).toBe(false);
+    expect(canGoFree(null, members)).toBe(true);
+  });
+});
