@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildListing, buildSetPlan, calcTotals, emptySetPlanForm, setPlanSlots, setPlanTime, setPlansContext, splitSetPlans, surpriseTripInput, type SetPlan, defaultMaxNightly, stayCost, staySearchLinks, userStays, flightFormDates, nightsBetween, tripTypeLabel, type TripState } from "./trip";
+import { buildListing, buildSetPlan, calcTotals, emptySetPlanForm, setPlanSlots, setPlanTime, setPlansContext, splitSetPlans, surpriseTripInput, type SetPlan, defaultMaxNightly, stayCost, staySearchLinks, userStays, flightFormDates, listingPricePreview, nightsBetween, tripTypeLabel, type TripState } from "./trip";
 
 describe("home flight dates", () => {
   const trip = { checkIn: "2026-12-10", checkOut: "2026-12-13" };
@@ -117,13 +117,17 @@ describe("group-suggested activities", () => {
 
 import { pickTripDate } from "./trip";
 describe("trip date range picker", () => {
-  it("first click sets check-in, second sets check-out", () => {
+  it("first click sets check-in, second later click sets check-out", () => {
     expect(pickTripDate(pickTripDate({ from: "", to: "" }, "2026-12-12"), "2026-12-17")).toEqual({ from: "2026-12-12", to: "2026-12-17" });
   });
-  it("a date before check-in becomes the new check-in and clears check-out", () => {
+  it("an earlier date while awaiting return becomes the new check-in", () => {
+    expect(pickTripDate({ from: "2026-12-12", to: "" }, "2026-12-10")).toEqual({ from: "2026-12-10", to: "" });
+  });
+  it("any click on a complete range starts a new selection", () => {
+    expect(pickTripDate({ from: "2026-12-12", to: "2026-12-17" }, "2026-12-20")).toEqual({ from: "2026-12-20", to: "" });
     expect(pickTripDate({ from: "2026-12-12", to: "2026-12-17" }, "2026-12-10")).toEqual({ from: "2026-12-10", to: "" });
   });
-  it("requires at least one night", () => {
+  it("clicking the same check-in day keeps awaiting a return date", () => {
     expect(pickTripDate({ from: "2026-12-12", to: "" }, "2026-12-12")).toEqual({ from: "2026-12-12", to: "" });
   });
 });
@@ -148,6 +152,11 @@ describe("stays", () => {
     if (!r.ok) throw new Error(r.error);
     expect(stayCost(r.stay, 3)).toBe(2000);
     expect(r.stay.nightlyPrice).toBe(667);
+  });
+  it("previews nightly and whole-stay prices with the trip's nights and people", () => {
+    expect(listingPricePreview(form, 3, 5)).toBe("About $1,350 for 3 nights, $270 per person");
+    expect(listingPricePreview({ ...form, price: "2000", priceType: "total" }, 3, 5)).toBe("About $2,000 for 3 nights, $400 per person");
+    expect(listingPricePreview({ ...form, price: "" }, 3, 5)).toBeNull();
   });
   it("rejects a listing without a real link, name, price, bedrooms or beds", () => {
     expect(buildListing({ ...form, url: "airbnb" }, 3, "x").ok).toBe(false);

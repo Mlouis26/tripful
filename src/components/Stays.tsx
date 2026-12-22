@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { readListing } from "@/lib/listing-link.functions";
 import { fillListingForm, linkDatesWarning, listingSite, lookupMessage, type ListingLookup } from "@/lib/listing-link";
-import { buildListing, defaultMaxNightly, isHttpUrl, stayCost, staySearchLinks, usd, userStays, type ListingForm, type Stay, type TripState } from "@/lib/trip";
+import { buildListing, defaultMaxNightly, isHttpUrl, listingPricePreview, stayCost, staySearchLinks, usd, userStays, type ListingForm, type Stay, type TripState } from "@/lib/trip";
 
 const emptyForm: ListingForm = { url: "", name: "", price: "", priceType: "night", bedrooms: "", beds: "" };
 const PRICE_NOTE = "Prices are estimates and may change on the booking site.";
@@ -165,7 +165,7 @@ export function StaysSection({ state, nights, readOnly, update, onAdded, voteBut
 
 type Lookup = { state: "idle" } | { state: "reading" } | { state: "done"; ok: boolean; message: string };
 
-function AddListing({ open, onOpenChange: setOpen, nights, trip, onAdd }: { open: boolean; onOpenChange: (open: boolean) => void; nights: number; trip: Pick<TripState["input"], "checkIn" | "checkOut">; onAdd: (s: Stay) => void }) {
+function AddListing({ open, onOpenChange: setOpen, nights, trip, onAdd }: { open: boolean; onOpenChange: (open: boolean) => void; nights: number; trip: Pick<TripState["input"], "checkIn" | "checkOut" | "people">; onAdd: (s: Stay) => void }) {
   const [f, setF] = useState<ListingForm>(emptyForm);
   const [error, setError] = useState<string | null>(null);
   const [lookup, setLookup] = useState<Lookup>({ state: "idle" });
@@ -196,13 +196,15 @@ function AddListing({ open, onOpenChange: setOpen, nights, trip, onAdd }: { open
       if (mine !== run.current) return;
       const next = result.status === "ok" ? fillListingForm(latest.current, result.facts) : { form: latest.current, filled: [] };
       if (next.filled.length) { setF(next.form); setFilled((xs) => [...new Set([...xs, ...next.filled])]); }
-      setLookup({ state: "done", ok: result.status === "ok" && next.filled.length > 0, message: lookupMessage(result, site, next.filled.length) });
+      setLookup({ state: "done", ok: result.status === "ok" && next.filled.length > 0, message: lookupMessage(result, site, next.filled, next.form) });
     }, 500);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, open]);
 
   const datesWarning = site ? linkDatesWarning(url, trip) : null;
+  const requiredMissing = (field: "price" | "bedrooms" | "beds") => lookup.state === "done" && !f[field].trim();
+  const pricePreview = listingPricePreview(f, nights, trip.people);
   const mark = (k: keyof ListingForm) => filled.includes(k) && (
     <span className="inline-flex items-center gap-0.5 rounded-full bg-secondary px-2 py-0.5 text-xs font-semibold text-secondary-foreground"><Check className="size-3" aria-hidden="true" />Filled from link</span>
   );
@@ -238,8 +240,8 @@ function AddListing({ open, onOpenChange: setOpen, nights, trip, onAdd }: { open
             <Input className="mt-1 h-11" maxLength={120} value={f.name} onChange={(e) => set("name", e.target.value)} />
           </label>
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
-            <label className="block"><span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-medium">Price (USD){mark("price")}</span>
-              <Input className="mt-1 h-11" type="number" min={0} inputMode="decimal" value={f.price} onChange={(e) => set("price", e.target.value)} />
+            <label className="block"><span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-medium">Price (USD)<span className="text-destructive" aria-hidden="true">*</span><span className="sr-only">required</span>{mark("price")}</span>
+              <Input required aria-invalid={requiredMissing("price")} aria-describedby="listing-price-help" className={cn("mt-1 h-11", requiredMissing("price") && "border-destructive")} type="number" min={0} inputMode="decimal" value={f.price} onChange={(e) => set("price", e.target.value)} />
             </label>
             <div role="radiogroup" aria-label="Price is" className="flex rounded-full border border-border p-1">
               {([["night", "Per night"], ["total", "Total stay"]] as const).map(([k, lbl]) => (
@@ -247,12 +249,17 @@ function AddListing({ open, onOpenChange: setOpen, nights, trip, onAdd }: { open
               ))}
             </div>
           </div>
-          <div className="grid grid-cols-2 items-end gap-2">
-            <label className="block"><span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-medium">Bedrooms{mark("bedrooms")}</span>
-              <Input className="mt-1 h-11" type="number" min={0} inputMode="numeric" value={f.bedrooms} onChange={(e) => set("bedrooms", e.target.value)} />
+          {requiredMissing("price") && <p className="text-xs font-medium text-destructive">Enter the price from the listing page.</p>}
+          <p id="listing-price-help" className="text-xs text-muted-foreground">Use the price shown for your dates. Prices change, so check it on the listing page.</p>
+          {pricePreview && <p aria-live="polite" className="text-sm font-semibold text-primary">{pricePreview}</p>}
+          <div className="grid grid-cols-2 items-start gap-2">
+            <label className="block"><span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-medium">Bedrooms<span className="text-destructive" aria-hidden="true">*</span><span className="sr-only">required</span>{mark("bedrooms")}</span>
+              <Input required aria-invalid={requiredMissing("bedrooms")} aria-describedby={requiredMissing("bedrooms") ? "listing-bedrooms-required" : undefined} className={cn("mt-1 h-11", requiredMissing("bedrooms") && "border-destructive")} type="number" min={0} inputMode="numeric" value={f.bedrooms} onChange={(e) => set("bedrooms", e.target.value)} />
+              {requiredMissing("bedrooms") && <span id="listing-bedrooms-required" className="mt-1 block text-xs font-medium text-destructive">Enter the bedroom count (0 for a studio).</span>}
             </label>
-            <label className="block"><span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-medium">Beds{mark("beds")}</span>
-              <Input className="mt-1 h-11" type="number" min={1} inputMode="numeric" value={f.beds} onChange={(e) => set("beds", e.target.value)} />
+            <label className="block"><span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-medium">Beds<span className="text-destructive" aria-hidden="true">*</span><span className="sr-only">required</span>{mark("beds")}</span>
+              <Input required aria-invalid={requiredMissing("beds")} aria-describedby={requiredMissing("beds") ? "listing-beds-required" : undefined} className={cn("mt-1 h-11", requiredMissing("beds") && "border-destructive")} type="number" min={1} inputMode="numeric" value={f.beds} onChange={(e) => set("beds", e.target.value)} />
+              {requiredMissing("beds") && <span id="listing-beds-required" className="mt-1 block text-xs font-medium text-destructive">Enter the bed count.</span>}
             </label>
           </div>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

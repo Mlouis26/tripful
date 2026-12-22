@@ -20,7 +20,7 @@ export function TripDatesPicker({ checkIn, checkOut, onChange }: { checkIn: stri
   const from = toDate(checkIn);
   const awaitingReturn = !!checkIn && !checkOut;
   const nights = checkIn && checkOut ? nightsBetween(checkIn, checkOut) : 0;
-  const disabled = awaitingReturn && from ? [{ before: new Date(from.getTime() + 86400000) }] : [{ before: today }];
+  const disabled = [{ before: today }];
   const label = checkIn && checkOut ? `${short(checkIn)} - ${short(checkOut)}` : checkIn ? `${short(checkIn)} - Pick return` : "Pick your dates";
 
   return (
@@ -45,10 +45,11 @@ export function TripDatesPicker({ checkIn, checkOut, onChange }: { checkIn: stri
           <Calendar
             mode="range"
             selected={from ? { from, to: toDate(checkOut) } : undefined}
-            onDayClick={(day, mods) => {
+            onSelect={(_range, day, mods) => {
               if (mods["disabled"]) return;
               const next = pickTripDate({ from: checkIn, to: checkOut }, toIso(day));
               onChange({ checkIn: next.from, checkOut: next.to });
+              setMonth(toDate(next.from)!);
               if (next.to) setOpen(false);
             }}
             month={month}
@@ -59,7 +60,7 @@ export function TripDatesPicker({ checkIn, checkOut, onChange }: { checkIn: stri
             className="pointer-events-auto p-3"
           />
           <p className="border-t px-3 py-2 text-center text-sm text-muted-foreground" aria-live="polite">
-            {awaitingReturn ? "Now pick your return date" : nights ? `${nights} night${nights === 1 ? "" : "s"}` : "Pick your check-in date"}
+            {awaitingReturn ? "Now pick your return date. Click an earlier date to change check-in." : nights ? `${nights} night${nights === 1 ? "" : "s"}` : "Pick your check-in date"}
           </p>
         </PopoverContent>
       </Popover>

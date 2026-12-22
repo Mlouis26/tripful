@@ -425,6 +425,15 @@ export function flightLink(origin: Origin, input: TripInput): string {
 export const usd = (n: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n || 0);
 
+/** Live cost preview for a price being typed into the listing form. */
+export function listingPricePreview(form: Pick<ListingForm, "price" | "priceType">, nights: number, people: number): string | null {
+  const amount = Number(form.price);
+  if (!form.price.trim() || !Number.isFinite(amount) || amount <= 0) return null;
+  const total = form.priceType === "total" ? amount : amount * nights;
+  const guests = Math.max(1, Math.floor(people || 1));
+  return `About ${usd(total)} for ${nights} night${nights === 1 ? "" : "s"}, ${usd(total / guests)} per person`;
+}
+
 /** Plain-text picture of the current trip, handed to the assistant so it can talk about real numbers. */
 export function describeTrip(state: TripState): string {
   const t = calcTotals(state);
@@ -478,8 +487,8 @@ export function placeActivity(it: Itinerary, id: string, key: string, index?: nu
   return next;
 }
 
-/** Range-calendar click rule: at least 1 night; a click on/before check-in starts over. */
+/** Range-calendar click rule: only a later day can complete an unfinished range; every other click starts over. */
 export function pickTripDate(range: { from: string; to: string }, day: string): { from: string; to: string } {
-  if (!range.from || day <= range.from) return { from: day, to: "" };
-  return { from: range.from, to: day };
+  if (range.from && !range.to && day > range.from) return { from: range.from, to: day };
+  return { from: day, to: "" };
 }

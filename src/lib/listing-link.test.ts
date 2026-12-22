@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  LOOKUP_FILLED, LOOKUP_LIMIT, canonicalLink, dateRangeLabel, fillListingForm, hasFacts, isBlockedAddress, linkDatesWarning, linkQuery, listingSite,
+  LOOKUP_LIMIT, canonicalLink, dateRangeLabel, fillListingForm, hasFacts, isBlockedAddress, linkDatesWarning, linkQuery, listingSite,
   lookupAllowed, lookupMessage, parseListingPage,
 } from "./listing-link";
 import type { ListingForm } from "./trip";
@@ -129,12 +129,19 @@ describe("filling the form", () => {
     expect(fillListingForm(empty, {})).toEqual({ form: empty, filled: [] });
   });
 
-  it("says plainly what happened", () => {
-    expect(lookupMessage({ status: "ok", facts: {} }, "Airbnb", 2)).toBe(LOOKUP_FILLED);
-    expect(LOOKUP_FILLED).toBe("We filled in what we could find. Check the details and add the price if it's blank.");
-    expect(lookupMessage({ status: "blocked" }, "Booking.com", 0)).toBe("Booking.com didn't let us read this link. Fill in the details from the listing page.");
-    expect(lookupMessage({ status: "nothing" }, "Vrbo", 0)).toBe("We couldn't find any details in this link. Fill in the details from the listing page.");
-    expect(lookupMessage({ status: "limited" }, "Vrbo", 0)).toContain("Wait a few minutes");
+  it("says what was filled and what is still needed", () => {
+    const facts = { name: "Lake house", bedrooms: 3, beds: 4 };
+    const form = { ...empty, name: "Lake house", bedrooms: "3", beds: "4" };
+    expect(lookupMessage({ status: "ok", facts }, "Airbnb", ["name", "bedrooms", "beds"], form)).toBe("Filled in: name, bedrooms, beds. Still needed: price. Copy the price from the listing page.");
+    expect(lookupMessage({ status: "ok", facts: { name: "Cabin" } }, "Vrbo", ["name"], { ...empty, name: "Cabin" })).toBe("Filled in: name. Still needed: price, bedrooms, beds. Copy the price from the listing page.");
+  });
+
+  it("uses one plain message for blocked, failed or empty lookups and keeps the limit warning", () => {
+    const unavailable = "We can't read details from this site. Enter them below from the listing page.";
+    expect(lookupMessage({ status: "blocked" }, "Booking.com", [], empty)).toBe(unavailable);
+    expect(lookupMessage({ status: "failed" }, "Airbnb", [], empty)).toBe(unavailable);
+    expect(lookupMessage({ status: "nothing" }, "Vrbo", [], empty)).toBe(unavailable);
+    expect(lookupMessage({ status: "limited" }, "Vrbo", [], empty)).toContain("Wait a few minutes");
   });
 
   it("allows a modest number of lookups per window", () => {

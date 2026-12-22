@@ -253,19 +253,19 @@ export type ListingLookup =
   | { status: "ok"; facts: ListingFacts }
   | { status: "blocked" | "nothing" | "not-found" | "unsupported" | "limited" | "failed" };
 
-export const LOOKUP_FILLED = "We filled in what we could find. Check the details and add the price if it's blank.";
-/** What to tell the user after a lookup. Every failure leaves the form exactly as it works without the lookup. */
-export function lookupMessage(result: ListingLookup, site: ListingSite | null, filled: number): string {
-  const who = site ?? "The site";
-  switch (result.status) {
-    case "ok": return filled ? LOOKUP_FILLED : "We read the link, but it had nothing to add to what you've already typed.";
-    case "blocked": return `${who} didn't let us read this link. Fill in the details from the listing page.`;
-    case "not-found": return `${who} says this page doesn't exist. Check the link, or fill in the details yourself.`;
-    case "limited": return "That's a lot of links in a short time. Wait a few minutes, or fill in the details yourself.";
-    case "nothing": return "We couldn't find any details in this link. Fill in the details from the listing page.";
-    case "unsupported": return "We can only read Airbnb, Vrbo and Booking.com links. Fill in the details from the listing page.";
-    default: return "We couldn't read the link just now. Fill in the details from the listing page.";
-  }
+const fieldLabel = (field: keyof ListingForm) => field === "name" ? "name" : field === "price" ? "price" : field === "bedrooms" ? "bedrooms" : field === "beds" ? "beds" : "";
+
+/** What the link supplied and which required details still need a person to enter them. */
+export function lookupMessage(result: ListingLookup, _site: ListingSite | null, filled: (keyof ListingForm)[], form: ListingForm): string {
+  if (result.status === "limited") return "That's a lot of links in a short time. Wait a few minutes, or fill in the details yourself.";
+  if (result.status !== "ok" || (!filled.length && !hasFacts(result.facts))) return "We can't read details from this site. Enter them below from the listing page.";
+  const supplied = filled.map(fieldLabel).filter(Boolean);
+  const missing = (["name", "price", "bedrooms", "beds"] as const).filter((field) => !form[field].trim());
+  const first = `Filled in: ${supplied.length ? supplied.join(", ") : "nothing new"}.`;
+  const second = `Still needed: ${missing.length ? missing.join(", ") : "nothing"}.`;
+  if (!missing.length) return `${first} ${second} Check the details against the listing page.`;
+  const instruction = missing.includes("price") ? "Copy the price from the listing page." : "Copy the missing details from the listing page.";
+  return `${first} ${second} ${instruction}`;
 }
 
 /** A modest cap per visitor: lookups allowed in each rolling window. */
