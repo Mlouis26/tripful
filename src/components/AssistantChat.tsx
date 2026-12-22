@@ -19,6 +19,8 @@ import {
   PromptInputTextarea,
 } from "@/components/ai-elements/prompt-input";
 import { Shimmer } from "@/components/ai-elements/shimmer";
+import { SignInPrompt, useTripAuth } from "@/components/TripAuth";
+import { supabase } from "@/integrations/supabase/client";
 import { createThread, touchThread } from "@/lib/assistant/threads";
 import { cn } from "@/lib/utils";
 
@@ -29,6 +31,12 @@ export function AssistantChat({ threadId, tripSummary }: { threadId: string; tri
     () =>
       new DefaultChatTransport<UIMessage>({
         api: "/api/chat",
+        // The server only answers signed-in people, so each request carries the current sign-in.
+        headers: async (): Promise<Record<string, string>> => {
+          const { data } = await supabase.auth.getSession();
+          const token = data.session?.access_token;
+          return token ? { Authorization: `Bearer ${token}` } : {};
+        },
         body: { threadId, ...(tripSummary ? { trip: tripSummary } : {}) },
       }),
     [threadId, tripSummary],
@@ -37,10 +45,12 @@ export function AssistantChat({ threadId, tripSummary }: { threadId: string; tri
   const [text, setText] = useState("");
   const textarea = useRef<HTMLTextAreaElement>(null);
   const busy = status === "submitted" || status === "streaming";
+  const { user, ready } = useTripAuth();
+  const signedOut = ready && !user;
 
   const send = (value: string) => {
     const trimmed = value.trim();
-    if (!trimmed || busy) return;
+    if (!trimmed || busy || !user) return;
     setText("");
     void sendMessage({ text: trimmed });
   };
@@ -55,8 +65,8 @@ export function AssistantChat({ threadId, tripSummary }: { threadId: string; tri
   }, [turn, threadId]);
 
   useEffect(() => {
-    if (!busy) textarea.current?.focus();
-  }, [busy]);
+    if (!busy && user) textarea.current?.focus();
+  }, [busy, user]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -66,15 +76,15 @@ export function AssistantChat({ threadId, tripSummary }: { threadId: string; tri
             <ConversationEmptyState
               icon={<img src={assistantMark} alt="" width={816} height={816} loading="lazy" className="mx-auto size-14" />}
               title="Ask Tripful"
-              description="How the app works, what's in your total, or how to make the plan cheaper."
+              description={signedOut ? "Sign in below to ask how the app works, what's in your total, or how to make the plan cheaper." : "How the app works, what's in your total, or how to make the plan cheaper."}
             >
-              <div className="mt-2 flex flex-wrap justify-center gap-2">
+              {!signedOut && <div className="mt-2 flex flex-wrap justify-center gap-2">
                 {SUGGESTIONS.map((s) => (
-                  <Button key={s} type="button" variant="outline" size="sm" className="rounded-full" onClick={() => send(s)}>
+                  <Button key={s} type="button" variant="outline" size="sm" className="rounded-full" disabled={!user} onClick={() => send(s)}>
                     {s}
                   </Button>
                 ))}
-              </div>
+              </div>}
             </ConversationEmptyState>
           )}
 
@@ -108,6 +118,8 @@ export function AssistantChat({ threadId, tripSummary }: { threadId: string; tri
             <p className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {status === "error" && /credit|limit|402/i.test(String(error.message))
                 ? "AI credits are used up for this workspace — add credits to keep chatting."
+                : /sign in|401|unauthori/i.test(String(error.message))
+                ? "Your sign-in has ended. Sign in again to keep chatting."
                 : "Couldn't get an answer just now. Try again in a moment."}
             </p>
           )}
@@ -115,6 +127,11 @@ export function AssistantChat({ threadId, tripSummary }: { threadId: string; tri
         <ConversationScrollButton />
       </Conversation>
 
+      {signedOut ? (
+        <div className="mb-4 overflow-hidden rounded-3xl border border-border bg-card shadow-card">
+          <SignInPrompt heading="Sign in to chat with the Tripful assistant" />
+        </div>
+      ) : (
       <PromptInput
         className={cn("mb-4 rounded-3xl border border-border bg-card p-2 shadow-card")}
         onSubmit={(message) => send(message.text)}
@@ -127,9 +144,10 @@ export function AssistantChat({ threadId, tripSummary }: { threadId: string; tri
           onChange={(e) => setText(e.target.value)}
         />
         <PromptInputFooter className="justify-end">
-          <PromptInputSubmit status={status} onStop={stop} disabled={status === "ready" && !text.trim()} />
+          <PromptInputSubmit status={status} onStop={stop} disabled={!user || (status === "ready" && !text.trim())} />
         </PromptInputFooter>
       </PromptInput>
+      )}
     </div>
   );
 }
