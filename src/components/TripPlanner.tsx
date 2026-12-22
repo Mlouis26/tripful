@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
+import { useTripAuth } from "@/components/TripAuth";
 import { AlertTriangle, CalendarDays, Check, Loader2, Lock, RefreshCw, Share2, Sparkles, Users, Moon, Crown, Plane, Vote, Wand2 } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { BLOCKED_MESSAGE, DraggableActivity, ItineraryBoard, ItineraryDnd } from "@/components/Itinerary";
@@ -85,6 +86,8 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
   const [saving, setSaving] = useState(false);
   // Phones and touch screens get the tap path only; drag and drop stays a desktop shortcut.
   const tapOnly = useTapOnly();
+  // New AI ideas are for signed-in people only (the server enforces it); everything else stays open.
+  const signedIn = !!useTripAuth().user;
   const special = useServerFn(specialRequest);
   const [request, setRequest] = useState("");
   const save = useServerFn(saveTrip);
@@ -253,7 +256,7 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
           like={vote ? { ...vote.like(a.id), toggle: (on) => vote.toggleLike(a.id, on) } : undefined}
           onPlace={(key) => setItinerary(placeActivity(itinerary, a.id, key))}
           onUntick={() => setState((s) => ({ ...s, selectedActivityIds: s.selectedActivityIds.filter((x) => x !== a.id) }))}
-          more={added(a) || readOnly ? undefined : { run: () => moreLike(a), loading: busy === a.id, disabled: !!busy }}
+          more={added(a) || readOnly || !signedIn ? undefined : { run: () => moreLike(a), loading: busy === a.id, disabled: !!busy }}
           onEdit={own ? () => setActForm({ editing: a }) : a.source === "group" ? group?.onEdit(a) : undefined}
           onRemove={own ? () => removeOwn(a.id) : a.source === "group" ? group?.onRemove(a) : undefined}
         />
@@ -328,7 +331,7 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
               <h2 className="text-2xl font-extrabold">Activities</h2>
               <p className="text-sm text-muted-foreground">{tapOnly ? "Tap “Add to itinerary” on any activity, then pick the day and time." : "Drag a card onto a day below, or tap “Add to itinerary”."}</p>
             </div>
-            {!readOnly && (
+            {!readOnly && signedIn && (
               <Button variant="outline" className="min-h-11 rounded-full" onClick={regenerate} disabled={!!busy}>
                 {busy === "regen" ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}Regenerate
               </Button>
@@ -341,7 +344,12 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
             </p>
           </div>
 
-          {!readOnly && (
+          {!readOnly && !signedIn && (
+            <p className="mt-6 rounded-2xl bg-card p-4 text-sm shadow-card">
+              <Link to="/auth" className="font-semibold text-primary underline underline-offset-4">Sign in</Link> to get fresh activity ideas or ask for something specific. You can still add your own activities below.
+            </p>
+          )}
+          {!readOnly && signedIn && (
             <div className="mt-6 rounded-2xl bg-card p-4 shadow-card">
               <label htmlFor="special" className="flex items-center gap-2 font-semibold"><Wand2 className="size-4 text-primary" />Special requests</label>
               <div className="mt-2 flex flex-col gap-2 sm:flex-row">

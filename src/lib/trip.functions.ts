@@ -2,6 +2,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { TripState } from "./trip";
 import { setPlanSchema } from "./persistence";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+
+// Every function that asks the AI for ideas spends paid credits, so each one requires a signed-in person.
 
 const inputSchema = z.object({
   destination: z.string().trim().min(1).max(120),
@@ -23,6 +26,7 @@ const inputSchema = z.object({
 });
 
 export const moreActivities = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .validator((d) =>
     z.object({
       input: inputSchema,
@@ -41,6 +45,7 @@ export const moreActivities = createServerFn({ method: "POST" })
   });
 
 export const specialRequest = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .validator((d) => z.object({ input: inputSchema, request: z.string().trim().min(3).max(500), exclude: z.array(z.string().max(200)).max(100) }).parse(d))
   .handler(async ({ data }) => {
     const { generateSpecialRequest, AiError } = await import("./ai.server");
@@ -52,6 +57,7 @@ export const specialRequest = createServerFn({ method: "POST" })
   });
 
 export const generateTrip = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .validator((d) => inputSchema.parse(d))
   .handler(async ({ data }) => {
     const { generateSuggestions, AiError } = await import("./ai.server");

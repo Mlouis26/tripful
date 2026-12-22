@@ -132,6 +132,7 @@ function Index() {
 
   async function buildTrip(skip = false) {
     setError(null);
+    if (!auth.user) return setError("Sign in to build your trip. Your answers are saved in this browser.");
     if (!form.checkIn || !form.checkOut) return setError("Choose your check-in and check-out dates.");
     if (form.checkOut <= form.checkIn) return setError("Check-out must be after check-in.");
     if (!skip && flightDateError) return setError(flightDateError);
@@ -351,7 +352,7 @@ function Index() {
                 {setPlans.length > 0 && <p className="break-words text-sm text-muted-foreground">Set plans: {setPlans.map((p) => p.name).join(" · ")}</p>}
                 {flights.length > 0 && <p className="break-words text-sm text-muted-foreground">Saved flights (kept): {flights.map((f) => `${f.city} · ${flightStatusLabel[f.status]}`).join(" · ")}</p>}
                 {hasFlights && <p className="text-sm text-muted-foreground">Flying from {origins.filter((o) => o.city.trim()).map((o) => `${o.city} (${o.travelers || 1})`).join(" · ")}</p>}
-                <div className="flex flex-wrap items-center gap-2">
+                <div className={auth.user ? "flex flex-wrap items-center gap-2" : "hidden"}>
                   <Button type="submit" variant="hero" size="lg" className="h-12 min-w-0 flex-1 px-5 text-base" disabled={loading}>
                     {loading ? <><Loader2 className="size-5 animate-spin" />Building your trip…</> : <>Build my trip <Sparkles className="size-5" /></>}
                   </Button>
@@ -362,13 +363,18 @@ function Index() {
           </div>}
           {error && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
 
-          <p className="text-center text-sm text-muted-foreground">
-            Not sure where to start?{" "}
-            <Link to="/assistant" className="font-semibold text-primary underline-offset-4 hover:underline">
-              Ask the Tripful assistant
-            </Link>
-          </p>
         </form>
+        {/* Outside the planning form: the sign-in box has a form of its own. */}
+        {step === 2 && !auth.user && <div className="mt-5 overflow-hidden rounded-2xl border border-border">
+          <SignInPrompt heading="Sign in to build your trip" beforeSignIn={autosave.flush} />
+          <p className="bg-secondary/40 px-4 pb-4 text-sm text-muted-foreground">Trip ideas are made for signed-in people. Your answers are saved in this browser, so you can pick up right here after signing in.</p>
+        </div>}
+        <p className="mt-5 text-center text-sm text-muted-foreground">
+          Not sure where to start?{" "}
+          <Link to="/assistant" className="font-semibold text-primary underline-offset-4 hover:underline">
+            Ask the Tripful assistant
+          </Link>
+        </p>
       </div>
     </main>
   );
