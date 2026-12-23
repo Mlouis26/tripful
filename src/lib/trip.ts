@@ -1,4 +1,5 @@
 import { flightsContext, type SavedFlight } from "./flights";
+import { payerCount } from "./guests";
 
 export type TripInput = {
   destination: string;
@@ -364,6 +365,8 @@ export type TripState = {
   selectedFlights?: string[] | undefined;
   extras: Extras;
   groomFree: boolean;
+  /** How many listed guests are covered by the group. Set only when the trip has a guest list; it then replaces `groomFree`. */
+  covered?: number | undefined;
   itinerary?: Itinerary | undefined;
   /** The chosen rental and chosen hotel, so totals can be compared; selectedStayId is the one counted. */
   stayPicks?: { airbnb?: string | null; hotel?: string | null } | undefined;
@@ -390,7 +393,7 @@ export function nightsBetween(checkIn: string, checkOut: string): number {
   return Math.max(0, Math.round((b - a) / 86400000));
 }
 
-export function calcTotals(state: Pick<TripState, "input" | "suggestions" | "selectedStayId" | "selectedActivityIds" | "extras" | "groomFree"> & { itinerary?: Itinerary | undefined }) {
+export function calcTotals(state: Pick<TripState, "input" | "suggestions" | "selectedStayId" | "selectedActivityIds" | "extras" | "groomFree"> & { itinerary?: Itinerary | undefined; covered?: number | undefined }) {
   const { input, suggestions, extras } = state;
   const people = Math.max(1, Math.floor(input.people || 1));
   const nights = nightsBetween(input.checkIn, input.checkOut);
@@ -405,7 +408,7 @@ export function calcTotals(state: Pick<TripState, "input" | "suggestions" | "sel
   const transport = extras.transportPerPerson * people;
   const setPlans = splitSetPlans(input).active.reduce((sum, p) => sum + (p.costPerPerson ?? 0), 0) * people;
   const total = lodging + activities + food + drinks + transport + setPlans;
-  const payers = state.groomFree && people > 1 ? people - 1 : people;
+  const payers = payerCount(people, state.covered ?? (state.groomFree ? 1 : 0));
   return { nights, people, lodging, activities, food, drinks, transport, setPlans, total, perPerson: total / payers, payers };
 }
 

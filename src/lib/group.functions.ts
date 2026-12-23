@@ -1,6 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { TripState } from "./trip";
+import { hashToken as hash, newToken } from "./group-token";
+import { cleanName, headcount, MAX_GUESTS, nameKey } from "./guests";
 import { canGoFree, canRecordPaymentFor, HONOREE_ERROR, OWN_PAYMENT_ERROR, type PaymentMethod, type PaymentRow, type PaymentSettings } from "./payments";
 import type { Choice, GroupActivityView, GroupView, MemberView, PollKind, PollView } from "./group";
 
@@ -8,15 +10,6 @@ import type { Choice, GroupActivityView, GroupView, MemberView, PollKind, PollVi
 // All tables are server-only; every write checks the token here.
 async function admin() {
   return (await import("@/integrations/supabase/client.server")).supabaseAdmin;
-}
-async function hash(token: string) {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
-  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-function newToken() {
-  const b = new Uint8Array(24);
-  crypto.getRandomValues(b);
-  return [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 const creds = z.object({ groupId: z.string().uuid(), memberId: z.string().uuid(), token: z.string().min(10).max(100) });
 type Creds = z.infer<typeof creds>;
@@ -38,37 +31,69 @@ async function addMember(groupId: string, n: string, isOrganizer: boolean) {
   return { groupId, memberId: data.id, token };
 }
 
-export const createGroup = createServerFn({ method: "POST" })
-  .validator((d) => z.object({ trip: z.record(z.string(), z.unknown()), name }).parse(d))
-  .handler(async ({ data }) => {
-    if (JSON.stringify(data.trip).length > 200000) throw new Error("Trip is too large.");
-    const db = await admin();
-    const { data: g, error } = await db.from("trip_groups").insert({ trip: data.trip as never }).select("id").single();
-    if (error) throw new Error("Couldn't create the group.");
-    return addMember(g.id, data.name, true);
-  });
+// Groups are created only by the signed-in organizer, through ensureTripGroup in guests.functions.ts.
 
+const NAME_GONE = "That name was just taken. Pick another or add your own.";
 export const joinGroup = createServerFn({ method: "POST" })
-  .validator((d) => z.object({ groupId: z.string().uuid(), name }).parse(d))
+  .validator((d) => z.object({ groupId: z.string().uuid(), name: name.optional(), guestId: z.string().uuid().optional() }).refine((v) => v.name || v.guestId).parse(d))
   .handler(async ({ data }) => {
     const db = await admin();
-    const { data: g } = await db.from("trip_groups").select("id").eq("id", data.groupId).maybeSingle();
+    const { data: g } = await db.from("trip_groups").select("id, owner_user_id").eq("id", data.groupId).maybeSingle();
     if (!g) throw new Error("Trip not found.");
-    return addMember(data.groupId, data.name, false);
+    // Groups from before guest lists existed keep joining by a typed name only.
+    if (!g.owner_user_id) {
+      if (!data.name) throw new Error(NAME_GONE);
+      return addMember(g.id, data.name, false);
+    }
+    // Never reads phone numbers: a joining guest only ever deals in names.
+    const [{ data: list }, { data: org }] = await Promise.all([
+      db.from("group_guests").select("id, name, member_id").eq("group_id", g.id),
+      db.from("group_members").select("name").eq("group_id", g.id).eq("is_organizer", true).limit(1).maybeSingle(),
+    ]);
+    const guests = list ?? [];
+    let target = data.guestId ? guests.find((x) => x.id === data.guestId && !x.member_id) : undefined;
+    if (data.guestId && !target) throw new Error(NAME_GONE);
+    if (!target && data.name) {
+      const key = nameKey(data.name);
+      const match = guests.find((x) => nameKey(x.name) === key);
+      // Typing a name the organizer already listed claims that place instead of adding a second one.
+      if (match && !match.member_id) target = match;
+      else if (match || (org && nameKey(org.name) === key)) throw new Error("Someone already joined with that name. Add a last initial so we can tell you apart.");
+    }
+    if (target) {
+      const c = await addMember(g.id, target.name, false);
+      const { data: claimed } = await db.from("group_guests").update({ member_id: c.memberId }).eq("id", target.id).is("member_id", null).select("id");
+      if (!claimed?.length) {
+        await db.from("group_members").delete().eq("id", c.memberId);
+        throw new Error(NAME_GONE);
+      }
+      return c;
+    }
+    if (guests.length >= MAX_GUESTS) throw new Error("This trip's guest list is full. Ask the organizer to make room.");
+    const c = await addMember(g.id, cleanName(data.name ?? ""), false);
+    const { error } = await db.from("group_guests").insert({ group_id: g.id, owner_user_id: g.owner_user_id, name: cleanName(data.name ?? ""), member_id: c.memberId });
+    if (error) {
+      await db.from("group_members").delete().eq("id", c.memberId);
+      throw new Error("Couldn't join with that name. Try a different one.");
+    }
+    return c;
   });
 
 export const getGroup = createServerFn({ method: "POST" })
   .validator((d) => z.object({ groupId: z.string().uuid(), memberId: z.string().uuid().optional(), token: z.string().max(100).optional() }).parse(d))
   .handler(async ({ data }): Promise<GroupView | null> => {
     const db = await admin();
-    const { data: g } = await db.from("trip_groups").select("id, trip, payment_settings, auto_vote_activities").eq("id", data.groupId).maybeSingle();
+    const { data: g } = await db.from("trip_groups").select("id, trip, payment_settings, auto_vote_activities, owner_user_id, plan_ready").eq("id", data.groupId).maybeSingle();
     if (!g) return null;
-    const [{ data: ms }, { data: ps }, { data: pays }, { data: acts }] = await Promise.all([
+    const [{ data: ms }, { data: ps }, { data: pays }, { data: acts }, { data: gl }] = await Promise.all([
       db.from("group_members").select("id, name, is_organizer, token_hash, origin").eq("group_id", g.id).order("joined_at"),
       db.from("poll_items").select("*").eq("group_id", g.id).order("created_at"),
       db.from("payments").select("*").eq("group_id", g.id).order("received_at"),
       db.from("group_activities").select("*").eq("group_id", g.id).order("created_at"),
+      // Names and marks only. The phone column is never selected here, so it cannot reach a guest's browser.
+      db.from("group_guests").select("id, name, covered, member_id").eq("group_id", g.id).order("created_at"),
     ]);
+    const guests = gl ?? [];
     const pollIds = (ps ?? []).map((p) => p.id);
     const { data: vs } = pollIds.length
       ? await db.from("poll_votes").select("poll_item_id, member_id, choice").in("poll_item_id", pollIds)
@@ -80,6 +105,7 @@ export const getGroup = createServerFn({ method: "POST" })
     }
     const members: MemberView[] = (ms ?? []).map((m) => ({
       id: m.id, name: m.name, isOrganizer: m.is_organizer, origin: m.origin,
+      covered: guests.some((x) => x.member_id === m.id && x.covered),
       votedPollIds: (vs ?? []).filter((v) => v.member_id === m.id).map((v) => v.poll_item_id),
     }));
     const polls: PollView[] = (ps ?? []).map((p) => {
@@ -98,8 +124,16 @@ export const getGroup = createServerFn({ method: "POST" })
       id: p.id, memberId: p.member_id, amount: Number(p.amount), method: p.method as PaymentMethod, note: p.note,
       owedAtRecord: Number(p.owed_at_record), receivedAt: p.received_at,
     }));
+    // With a guest list, the headcount and who is covered come from the list, not from a typed number.
+    const stored = g.trip as unknown as TripState;
+    const { covered: _old, ...bare } = stored;
+    const trip: TripState = !g.owner_user_id ? stored : guests.length
+      ? { ...bare, input: { ...stored.input, people: headcount(guests) }, covered: guests.filter((x) => x.covered).length }
+      : bare;
     return {
-      id: g.id, trip: g.trip as unknown as TripState, me: members.find((m) => m.id === meId) ?? null, members, polls,
+      planReady: g.plan_ready, hasOwner: !!g.owner_user_id,
+      openNames: guests.filter((x) => !x.member_id).map((x) => ({ id: x.id, name: x.name })),
+      id: g.id, trip, me: members.find((m) => m.id === meId) ?? null, members, polls,
       paymentSettings: (g.payment_settings ?? {}) as PaymentSettings,
       payments: meRow?.is_organizer ? allPays : allPays.filter((p) => p.memberId === meId),
       collected: allPays.reduce((s, p) => s + p.amount, 0),

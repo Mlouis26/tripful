@@ -16,6 +16,9 @@ import { useGroupActivityHooks } from "@/components/GroupActivities";
 import { loadCreds, saveCreds, type GroupCreds } from "@/lib/group-store";
 import { activityLike, applyLocks, toActivity, withGroupActivities, withoutGroupActivities, closesInLabel, isClosed, pendingVoters, rankPolls, reminderMessage, type Choice, type GroupView, type PollKind, type PollView } from "@/lib/group";
 import { tripTypeLabel, type TripState } from "@/lib/trip";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { GuestListPanel } from "@/components/GuestListPanel";
+import { useTripAuth } from "@/components/TripAuth";
 
 export const Route = createFileRoute("/group/$id")({
   head: () => ({
@@ -73,6 +76,7 @@ function GroupPage() {
     );
   }
   if (!g.me || !creds) return <JoinForm group={g} onJoined={(c) => { saveCreds(c); setCreds(c); }} />;
+  if (!g.planReady) return <PlanPending g={g} creds={creds} refresh={refresh} />;
   return <GroupBoard g={g} creds={creds} refresh={refresh} />;
 }
 
@@ -80,39 +84,118 @@ function JoinForm({ group, onJoined }: { group: GroupView; onJoined: (c: GroupCr
   const join = useServerFn(joinGroup);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  const open = group.openNames;
+  // With names waiting, the typed-name box appears only after "I'm not on the list".
+  const [typing, setTyping] = useState(false);
   const organizer = group.members.find((m) => m.isOrganizer)?.name;
+  const go = async (who: { name: string } | { guestId: string }) => {
+    setBusy(true);
+    try {
+      onJoined(await join({ data: { groupId: group.id, ...who } }));
+    } catch (e) {
+      toast.error(e instanceof Error && e.message ? e.message : "Couldn't join. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <main className="min-h-screen">
       <div className="mx-auto max-w-md px-4 py-16">
         <p className="text-sm font-semibold uppercase tracking-widest text-primary">{tripTypeLabel(group.trip.input.tripType)}</p>
         <h1 className="mt-1 text-4xl font-extrabold">{group.trip.input.destination}</h1>
         <p className="mt-2 text-muted-foreground">
-          {organizer ? `${organizer} invited you` : "You're invited"} to vote on stays, flights and activities. {group.members.length} joined so far.
+          {organizer ? `${organizer} invited you` : "You're invited"} {group.planReady ? "to vote on stays, flights and activities." : "to this trip. The plan is still being put together."} {group.members.length} joined so far.
         </p>
-        <form
-          className="mt-6 space-y-3 rounded-3xl bg-card p-5 shadow-card"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!name.trim()) return;
-            setBusy(true);
-            try {
-              onJoined(await join({ data: { groupId: group.id, name: name.trim() } }));
-            } catch {
-              toast.error("Couldn't join. Try again.");
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <label className="block">
-            <span className="mb-1 block text-sm font-semibold">Your name</span>
-            <Input autoFocus maxLength={40} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Jordan" />
-          </label>
-          <Button type="submit" variant="hero" className="w-full" disabled={busy || !name.trim()}>
-            <UserPlus className="size-4" />{busy ? "Joining…" : "Join the trip"}
-          </Button>
-          <p className="text-center text-xs text-muted-foreground">No account needed.</p>
-        </form>
+        {open.length > 0 && (
+          <div className="mt-6 space-y-2 rounded-3xl bg-card p-5 shadow-card">
+            <p className="text-sm font-semibold">Which one is you?</p>
+            <ul className="space-y-2">
+              {open.map((o) => (
+                <li key={o.id}>
+                  <Button type="button" variant="outline" className="h-12 w-full justify-between text-base" disabled={busy} onClick={() => void go({ guestId: o.id })}>
+                    <span className="truncate">{o.name}</span><span className="text-sm text-muted-foreground">That's me</span>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+            {!typing && <Button type="button" variant="link" className="h-11 w-full" onClick={() => setTyping(true)}>I'm not on the list</Button>}
+          </div>
+        )}
+        {(open.length === 0 || typing) && (
+          <form
+            className="mt-6 space-y-3 rounded-3xl bg-card p-5 shadow-card"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (name.trim()) void go({ name: name.trim() });
+            }}
+          >
+            <label className="block">
+              <span className="mb-1 block text-sm font-semibold">Your name</span>
+              <Input autoFocus className="h-12" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Jordan" />
+            </label>
+            <Button type="submit" variant="hero" className="h-12 w-full" disabled={busy || !name.trim()}>
+              <UserPlus className="size-4" />{busy ? "Joining…" : "Join the trip"}
+            </Button>
+          </form>
+        )}
+        <p className="mt-3 text-center text-xs text-muted-foreground">No account needed.</p>
+      </div>
+    </main>
+  );
+}
+
+/** The organizer's guest list, from the group page. Phone numbers load only for the signed-in owner. */
+function GuestListButton({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; refresh: () => void }) {
+  const auth = useTripAuth();
+  const [open, setOpen] = useState(false);
+  return (
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) refresh(); }}>
+      <DialogTrigger asChild>
+        <Button variant="outline" className="rounded-full"><UserPlus className="size-4" />Guest list</Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Your guest list</DialogTitle>
+          <DialogDescription>Add, rename or remove guests, and choose who is covered by the group.</DialogDescription>
+        </DialogHeader>
+        {auth.user ? (
+          <GuestListPanel destination={g.trip.input.destination} source={{ kind: "group", groupId: g.id, creds, hasOwner: g.hasOwner }} />
+        ) : (
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">Sign in to manage your guest list. Guest details stay private to your account.</p>
+            <Button asChild variant="hero" className="h-12 w-full"><Link to="/auth">Sign in</Link></Button>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Invites went out before the plan was built: guests can join and see who's coming while the organizer finishes. */
+function PlanPending({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; refresh: () => void }) {
+  const me = g.me;
+  const isOrg = !!me?.isOrganizer;
+  // Everyone invited, as plain names: no numbers and no word on who has joined.
+  const names = [...g.members.map((m) => m.name), ...g.openNames.map((o) => o.name)];
+  return (
+    <main className="min-h-screen">
+      <div className="mx-auto max-w-md px-4 py-16">
+        <p className="text-sm font-semibold uppercase tracking-widest text-primary">{tripTypeLabel(g.trip.input.tripType)}</p>
+        <h1 className="mt-1 text-4xl font-extrabold">{g.trip.input.destination}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">{g.trip.input.checkIn} → {g.trip.input.checkOut}</p>
+        <p className="mt-4 rounded-2xl bg-secondary/60 p-4 text-sm">
+          {isOrg ? "Your guests can join now. Finish building the plan and it will show up here, on this same link." : `You're in${me ? ` as ${me.name}` : ""}. Your organizer is still building the plan. Check back on this link soon to vote and see the costs.`}
+        </p>
+        <h2 className="mt-6 text-sm font-semibold">Who's coming ({names.length})</h2>
+        <ul className="mt-2 divide-y rounded-2xl bg-card shadow-card">
+          {names.map((n, i) => <li key={`${n}:${i}`} className="flex items-center gap-2 px-4 py-3 font-semibold"><Users className="size-4 text-muted-foreground" />{n}</li>)}
+        </ul>
+        {isOrg && (
+          <div className="mt-6 flex flex-wrap gap-2">
+            <Button asChild variant="hero" className="h-12 flex-1"><Link to="/">Finish your plan</Link></Button>
+            <GuestListButton g={g} creds={creds} refresh={refresh} />
+          </div>
+        )}
       </div>
     </main>
   );
@@ -184,9 +267,12 @@ function GroupBoard({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; re
               <h1 className="text-3xl font-extrabold sm:text-4xl">{g.trip.input.destination}</h1>
               <p className="text-sm text-muted-foreground">You're in as <strong>{me.name}</strong>{isOrg ? " · organizer" : ""}</p>
             </div>
-            <Button variant="outline" className="rounded-full" onClick={() => copy(url, "Invite link copied!")}>
-              <Copy className="size-4" />Copy invite link
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {isOrg && <GuestListButton g={g} creds={creds} refresh={refresh} />}
+              <Button variant="outline" className="rounded-full" onClick={() => copy(url, "Invite link copied!")}>
+                <Copy className="size-4" />Copy invite link
+              </Button>
+            </div>
           </div>
           <TabsList className="mt-4 w-full justify-start overflow-x-auto rounded-full sm:w-auto">
             <TabsTrigger value="vote" className="rounded-full">Vote</TabsTrigger>
@@ -269,7 +355,7 @@ function GroupBoard({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; re
           <p className="mx-auto max-w-5xl px-4 pt-4 text-sm text-muted-foreground">
             {isOrg ? "Your changes save for the whole group. Tap “Add to vote” on a flight or stay to put it to the group. A thumbs-up on an activity puts it in the vote too." : "The organizer edits the plan. You can thumbs-up activities and add your own here, and vote on everything in the Vote tab."}
           </p>
-          <TripPlanner key={lockSig} initial={planned} vote={hooks} readOnly={!isOrg} onChange={onPlanChange} group={groupHooks} groupActivities={groupActs} />
+          <TripPlanner key={`${lockSig}:${g.trip.input.people}:${g.trip.covered ?? ""}`} initial={planned} vote={hooks} readOnly={!isOrg} onChange={onPlanChange} group={groupHooks} groupActivities={groupActs} />
           {groupHooks.dialog}
         </TabsContent>
 

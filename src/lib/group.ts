@@ -44,7 +44,7 @@ export type PollView = {
   voters: { name: string; choice: Choice }[];
   myChoice: Choice | null;
 };
-export type MemberView = { id: string; name: string; isOrganizer: boolean; votedPollIds: string[]; origin: string | null };
+export type MemberView = { id: string; name: string; isOrganizer: boolean; votedPollIds: string[]; origin: string | null; /** Marked "covered by the group" on the organizer's guest list. */ covered?: boolean | undefined };
 export type GroupView = {
   id: string; trip: TripState; me: MemberView | null; members: MemberView[]; polls: PollView[];
   paymentSettings: PaymentSettings;
@@ -53,6 +53,12 @@ export type GroupView = {
   collected: number;
   activities: GroupActivityView[];
   autoVoteActivities: boolean;
+  /** False while the organizer has invited people but not built the plan yet. */
+  planReady: boolean;
+  /** The group is tied to an organizer's account, so it has a guest list. */
+  hasOwner: boolean;
+  /** Names the organizer listed that nobody has joined as yet. Names only, never numbers. */
+  openNames: { id: string; name: string }[];
 };
 
 /** Yes = 2 points, Maybe = 1, No = 0; ties broken by more Yes votes. */

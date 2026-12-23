@@ -261,3 +261,24 @@ describe("set plans", () => {
     expect(setPlanTime({ start: "19:30", end: "01:00", endsNextDay: true })).toBe("7:30 PM – 1 AM (next day)");
   });
 });
+
+describe("covered guests in the cost split", () => {
+  const base = {
+    input: { destination: "Austin, TX", checkIn: "2027-03-05", checkOut: "2027-03-07", people: 5, vibe: "" },
+    suggestions: { stays: [{ id: "s1", name: "House", type: "airbnb" as const, source: "user" as const, nightlyPrice: 500, url: "https://www.airbnb.com/rooms/1" }], activities: [] },
+    selectedStayId: "s1", selectedActivityIds: [], extras: { foodPerPersonPerDay: 0, drinksPerPersonPerDay: 0, transportPerPerson: 0 }, groomFree: false,
+  } as unknown as Parameters<typeof calcTotals>[0];
+  it("splits $1,000 between 5 people with 1 covered as $250 each", () => {
+    const t = calcTotals({ ...base, covered: 1 });
+    expect(t.total).toBe(1000);
+    expect(t.payers).toBe(4);
+    expect(t.perPerson).toBe(250);
+  });
+  it("splits between everyone when the guest list covers nobody, even if the old switch was on", () => {
+    expect(calcTotals({ ...base, covered: 0, groomFree: true }).perPerson).toBe(200);
+  });
+  it("keeps the one-person-free switch for trips without a guest list", () => {
+    expect(calcTotals({ ...base, groomFree: true }).perPerson).toBe(250);
+    expect(calcTotals(base).perPerson).toBe(200);
+  });
+});

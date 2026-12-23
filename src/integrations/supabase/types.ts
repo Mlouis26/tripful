@@ -72,6 +72,55 @@ export type Database = {
           },
         ]
       }
+      group_guests: {
+        Row: {
+          covered: boolean
+          created_at: string
+          group_id: string
+          id: string
+          member_id: string | null
+          name: string
+          owner_user_id: string | null
+          phone: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          covered?: boolean
+          created_at?: string
+          group_id: string
+          id?: string
+          member_id?: string | null
+          name: string
+          owner_user_id?: string | null
+          phone?: string | null
+        }
+        Update: {
+          covered?: boolean
+          created_at?: string
+          group_id?: string
+          id?: string
+          member_id?: string | null
+          name?: string
+          owner_user_id?: string | null
+          phone?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "group_guests_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "trip_groups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "group_guests_member_id_fkey"
+            columns: ["member_id"]
+            isOneToOne: false
+            referencedRelation: "group_members"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       group_members: {
         Row: {
           group_id: string
@@ -110,6 +159,28 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      guest_list_requests: {
+        Row: {
+          id: string
+          kind: string
+          requested_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          kind: string
+          requested_at?: string
+          user_id: string
+        }
+        Update: {
+          id?: string
+          kind?: string
+          requested_at?: string
+          user_id?: string
+        }
+        Relationships: []
       }
       listing_link_requests: {
         Row: {
@@ -307,7 +378,10 @@ export type Database = {
           auto_vote_activities: boolean
           created_at: string
           id: string
+          owner_user_id: string | null
           payment_settings: NonNullable<Json>
+          plan_ready: boolean
+          source_trip_id: string | null
           trip: NonNullable<Json>
         }
         ComputedFields: never
@@ -315,14 +389,20 @@ export type Database = {
           auto_vote_activities?: boolean
           created_at?: string
           id?: string
+          owner_user_id?: string | null
           payment_settings?: NonNullable<Json>
+          plan_ready?: boolean
+          source_trip_id?: string | null
           trip: NonNullable<Json>
         }
         Update: {
           auto_vote_activities?: boolean
           created_at?: string
           id?: string
+          owner_user_id?: string | null
           payment_settings?: NonNullable<Json>
+          plan_ready?: boolean
+          source_trip_id?: string | null
           trip?: NonNullable<Json>
         }
         Relationships: []

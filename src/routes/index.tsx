@@ -23,6 +23,9 @@ import { getGuestDraft, getOwnedDraft } from "@/lib/persistence.functions";
 import { markInvited, wasInvited } from "@/lib/onboarding";
 import { flightStatusLabel, flightsOutsideTrip, type SavedFlight } from "@/lib/flights";
 import { QuickGuide } from "@/components/QuickGuide";
+import { GuestListPanel, savedPass, type GuestListInfo } from "@/components/GuestListPanel";
+import { ensureTripGroup, findTripGroup } from "@/lib/guests.functions";
+import { saveCreds } from "@/lib/group-store";
 
 export const Route = createFileRoute("/")({
   validateSearch: (s: Record<string, unknown>): { resume?: string; new?: boolean } => ({ ...(typeof s["resume"] === "string" && /^[0-9a-f-]{36}$/i.test(s["resume"]) ? { resume: s["resume"] } : {}), ...(s["new"] === true || s["new"] === "true" ? { new: true } : {}) }),
@@ -58,6 +61,12 @@ function Index() {
   const [draftId, setDraftId] = useState<string | null>(null);
   const booted = useRef(false);
   const gen = useServerFn(generateTrip);
+  const ensureGroup = useServerFn(ensureTripGroup);
+  const findGroup = useServerFn(findTripGroup);
+  // The guest list lives on the server (it can hold phone numbers), so only its counts are kept here.
+  const [guestInfo, setGuestInfo] = useState<GuestListInfo>({ groupId: null, headcount: 1, covered: 0 });
+  const [skipInvite, setSkipInvite] = useState(false);
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [trip, setTrip] = useState<TripState | null>(null);
@@ -118,6 +127,20 @@ function Index() {
   const hasTrip = !!trip;
   useEffect(() => { setInvited(hasTrip && wasInvited(activeTripId())); }, [hasTrip, autosave.status]);
   const navigate = Route.useNavigate();
+  const listed = guestInfo.headcount > 1;
+  // With guests listed, the People field follows the headcount (organizer plus guests).
+  useEffect(() => {
+    if (listed) setForm((f) => (f.people === String(guestInfo.headcount) ? f : { ...f, people: String(guestInfo.headcount) }));
+  }, [listed, guestInfo.headcount]);
+  const saveTripId = async () => { await autosave.flush(); return activeTripId(); };
+  // A plan built for a trip that already has a group goes to that group's page, once it is saved here too.
+  useEffect(() => {
+    if (!trip || !openGroup) return;
+    const id = openGroup;
+    setOpenGroup(null);
+    void autosave.flush().catch(() => {}).finally(() => { void navigate({ to: "/group/$id", params: { id } }); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trip, openGroup]);
   useEffect(() => {
     // The new-trip command is consumed once; refresh then resumes the saved draft.
     if (search.new && autosave.status === "saved") void navigate({ to: "/", search: {}, replace: true });
@@ -166,7 +189,23 @@ function Index() {
       if (!res.ok) return setError(res.error);
       // Activities the user added themselves survive "Edit trip" and a rebuild.
       const own = keptActivities.current;
-      setTrip({ input, suggestions: { ...res.suggestions, activities: [...res.suggestions.activities, ...own] }, selectedStayId: null, selectedActivityIds: [], extras: defaultExtras, groomFree: false });
+      const built: TripState = { input, suggestions: { ...res.suggestions, activities: [...res.suggestions.activities, ...own] }, selectedStayId: null, selectedActivityIds: [], extras: defaultExtras, groomFree: false, ...(listed ? { covered: guestInfo.covered } : {}) };
+      setTrip(built);
+      const tripId = activeTripId();
+      // The guest list may not have finished loading: ask the server whether this trip already has a group.
+      const groupId = guestInfo.groupId ?? (tripId ? (await findGroup({ data: { tripId } }).catch(() => null))?.groupId ?? null : null);
+      if (groupId && tripId) {
+        // The plan goes into the group that was made for the invites: same group, same link.
+        try {
+          const pass = savedPass(groupId);
+          const c = await ensureGroup({ data: { tripId, organizerName: "Organizer", trip: built as unknown as Record<string, unknown>, planReady: true, attach: true, ...(pass ? { creds: pass } : {}) } });
+          saveCreds(c);
+          markInvited(tripId);
+          setOpenGroup(c.groupId);
+        } catch {
+          setError("Your plan is ready, but it couldn't be added to your group yet. Open “Invite group” on your trip and it will be added.");
+        }
+      }
       window.scrollTo({ top: 0 });
     } catch {
       setError("Something went wrong. Please try again.");
@@ -187,7 +226,7 @@ function Index() {
 
   if (restoreError) return <main className="mx-auto max-w-xl px-4 py-12"><p role="alert">{restoreError}</p><div className="mt-4 flex gap-2"><Button asChild><Link to="/" search={{ new: true }}>Start a new trip</Link></Button><Button asChild variant="outline"><Link to="/auth">Sign in</Link></Button></div></main>;
   if (!restored) return <main className="mx-auto max-w-xl px-4 py-12"><p role="status">Loading your trip…</p></main>;
-  if (trip) return <main className="min-h-screen"><div className="mx-auto max-w-5xl px-4 pt-3"><SaveIndicator status={autosave.status} retry={autosave.flush} /><SignInPrompt beforeSignIn={autosave.flush} /></div><TripPlanner initial={trip} invited={invited} onInvited={() => { markInvited(activeTripId()); setInvited(wasInvited(activeTripId())); }} onChange={(t) => { setTrip(t); setSetPlans(t.input.setPlans ?? []); setFlights(t.input.flights ?? []); }} onReset={() => { keptActivities.current = trip.suggestions.activities.filter((a) => a.source === "user"); clearTripSnapshot(); setTrip(null); }} /></main>;
+  if (trip) return <main className="min-h-screen"><div className="mx-auto max-w-5xl px-4 pt-3"><SaveIndicator status={autosave.status} retry={autosave.flush} /><SignInPrompt beforeSignIn={autosave.flush} /></div><TripPlanner initial={trip} saveTripId={saveTripId} invited={invited} onInvited={() => { markInvited(activeTripId()); setInvited(wasInvited(activeTripId())); }} onChange={(t) => { setTrip(t); setSetPlans(t.input.setPlans ?? []); setFlights(t.input.flights ?? []); }} onReset={() => { keptActivities.current = trip.suggestions.activities.filter((a) => a.source === "user"); clearTripSnapshot(); setTrip(null); }} /></main>;
 
   return (
     <main className="min-h-screen">
@@ -268,7 +307,10 @@ function Index() {
               {outsideFlights.length === 1 ? `Your saved flight from ${outsideFlights[0]?.flight.city} is` : `${outsideFlights.length} of your saved flights are`} now outside these dates. Nothing was removed: change the dates back, or edit the flight on your trip page.
             </p>
           )}
-          <Field label="People"><Input className="h-12" type="number" min={1} max={60} value={form.people} onChange={set("people")} required /></Field>
+          <div>
+            <Field label="People"><Input className="h-12" type="number" min={1} max={60} value={form.people} onChange={set("people")} required readOnly={listed} aria-describedby={listed ? "people-from-list" : undefined} /></Field>
+            {listed && <p id="people-from-list" className="mt-1 text-xs text-muted-foreground">From your guest list: you plus {guestInfo.headcount - 1} {guestInfo.headcount === 2 ? "guest" : "guests"}.</p>}
+          </div>
           <Button type="submit" variant="hero" size="lg" className="h-12 w-full text-base">
             Next <ArrowRight className="size-5" />
           </Button>
@@ -352,6 +394,23 @@ function Index() {
                 {setPlans.length > 0 && <p className="break-words text-sm text-muted-foreground">Set plans: {setPlans.map((p) => p.name).join(" · ")}</p>}
                 {flights.length > 0 && <p className="break-words text-sm text-muted-foreground">Saved flights (kept): {flights.map((f) => `${f.city} · ${flightStatusLabel[f.status]}`).join(" · ")}</p>}
                 {hasFlights && <p className="text-sm text-muted-foreground">Flying from {origins.filter((o) => o.city.trim()).map((o) => `${o.city} (${o.travelers || 1})`).join(" · ")}</p>}
+                {auth.user && (skipInvite ? (
+                  <Button type="button" variant="outline" className="h-12 w-full" onClick={() => setSkipInvite(false)}><Users className="size-4" />Invite your group</Button>
+                ) : (
+                  <GuestListPanel
+                    destination={form.destination}
+                    onChange={setGuestInfo}
+                    onSkip={() => setSkipInvite(true)}
+                    source={{
+                      kind: "trip", planReady: false, currentTripId: activeTripId, saveTrip: saveTripId,
+                      // Until the plan is built, the group holds the planning answers only.
+                      trip: () => ({
+                        input: { destination: form.destination.trim() || "Austin, TX", checkIn: form.checkIn, checkOut: form.checkOut, people: Math.max(1, Math.floor(Number(form.people) || 1)), vibe: form.groupVibe, tripType: form.tripType, lodging: form.lodging },
+                        suggestions: { stays: [], activities: [] }, selectedStayId: null, selectedActivityIds: [], extras: defaultExtras, groomFree: false,
+                      }),
+                    }}
+                  />
+                ))}
                 <div className={auth.user ? "flex flex-wrap items-center gap-2" : "hidden"}>
                   <Button type="submit" variant="hero" size="lg" className="h-12 min-w-0 flex-1 px-5 text-base" disabled={loading}>
                     {loading ? <><Loader2 className="size-5 animate-spin" />Building your trip…</> : <>Build my trip <Sparkles className="size-5" /></>}

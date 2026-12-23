@@ -40,15 +40,17 @@ export function flightTotal(trip: TripState, fares: Record<string, number> = {})
  * Each member's share: the calculator's per-person cost (0 for the guest of honor when the free share is on),
  * plus flights — split evenly across payers, or each pays the fare from their own departure city.
  */
-export function memberShares(trip: TripState, members: { id: string; origin?: string | null }[], s: PaymentSettings): Record<string, number> {
+export function memberShares(trip: TripState, members: { id: string; origin?: string | null; covered?: boolean | undefined }[], s: PaymentSettings): Record<string, number> {
   const t = calcTotals(trip);
+  // With a guest list, the guests marked "covered by the group" owe nothing; otherwise it is the one chosen guest.
   const freeId = trip.groomFree && members.length > 1 ? s.honoreeId ?? null : null;
-  const payers = members.filter((m) => m.id !== freeId).length || 1;
+  const isFree = (m: { id: string; covered?: boolean | undefined }) => (trip.covered != null ? !!m.covered : m.id === freeId);
+  const payers = members.filter((m) => !isFree(m)).length || 1;
   const fares = Object.fromEntries(flightFares(trip.input, s.fares ?? {}).map((f) => [f.city, f.fare]));
   const evenFlight = flightTotal(trip, s.fares ?? {}) / payers;
   const out: Record<string, number> = {};
   for (const m of members) {
-    const free = m.id === freeId;
+    const free = isFree(m);
     const flight = s.flightSplit === "own" ? (m.origin ? fares[m.origin] ?? 0 : 0) : free ? 0 : evenFlight;
     out[m.id] = round((free ? 0 : t.perPerson) + flight);
   }

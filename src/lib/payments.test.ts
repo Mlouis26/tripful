@@ -49,3 +49,15 @@ describe("who the organizer may credit", () => {
     expect(canGoFree(null, members)).toBe(true);
   });
 });
+
+describe("covered guests in payments", () => {
+  const trip = {
+    input: { destination: "Austin, TX", checkIn: "2027-03-05", checkOut: "2027-03-07", people: 5, vibe: "" },
+    suggestions: { stays: [{ id: "s1", name: "House", type: "airbnb", source: "user", nightlyPrice: 500, url: "https://www.airbnb.com/rooms/1" }], activities: [] },
+    selectedStayId: "s1", selectedActivityIds: [], extras: { foodPerPersonPerDay: 0, drinksPerPersonPerDay: 0, transportPerPerson: 0 }, groomFree: false, covered: 1,
+  } as unknown as Parameters<typeof memberShares>[0];
+  it("charges covered guests nothing and everyone else the split share", () => {
+    const shares = memberShares(trip, [{ id: "org" }, { id: "a" }, { id: "b", covered: true }], {});
+    expect(shares).toEqual({ org: 250, a: 250, b: 0 });
+  });
+});

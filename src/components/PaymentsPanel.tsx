@@ -293,7 +293,9 @@ function Settings({ g, creds, trip, s, milestones, refresh }: { g: GroupView; cr
         ) : <p className="mt-2 text-xs text-muted-foreground">No departure cities on this trip, so flights aren't included.</p>}
       </div>
 
-      {trip.groomFree && (
+      {trip.covered != null ? (
+        <p className="text-sm text-muted-foreground">{trip.covered > 0 ? `${trip.covered} covered by the group, so they owe nothing for the shared costs.` : "Nobody is covered by the group."} The organizer sets this in the guest list.</p>
+      ) : trip.groomFree && (
         <label className="block text-sm">
           <span className="font-bold">Who goes free?</span>
           <select className="mt-1 block h-9 rounded-md border bg-background px-2" value={d.honoreeId ?? ""} onChange={(e) => setD({ ...d, honoreeId: e.target.value || null })}>

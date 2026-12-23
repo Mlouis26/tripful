@@ -78,6 +78,20 @@
       "when": 1797892731904,
       "tag": "0010_group_activity_duration",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798050462310,
+      "tag": "0011_guest_list_and_trip_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798050564455,
+      "tag": "0012_guest_list_cap",
+      "breakpoints": true
     }
   ]
 }

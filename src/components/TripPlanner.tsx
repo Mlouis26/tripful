@@ -54,7 +54,9 @@ export type GroupHooks = {
   onEdit: (a: Activity) => (() => void) | undefined; onRemove: (a: Activity) => (() => void) | undefined;
 };
 
-export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group, groupActivities, invited, onInvited }: {
+export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group, groupActivities, invited, onInvited, saveTripId }: {
+  /** Saves the trip and returns its id; used to tie a new group to this trip. */
+  saveTripId?: (() => Promise<string | null>) | undefined;
   initial: TripState; onReset?: () => void; vote?: VoteHooks; group?: GroupHooks; groupActivities?: Activity[];
   /** A group is known to have been created from this trip (always true on the group page). */
   invited?: boolean | undefined; onInvited?: (() => void) | undefined;
@@ -290,7 +292,7 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
                 Ask Tripful
               </Link>
             </Button>
-            {!vote && <InviteGroup state={state} onCreated={onInvited} />}
+            {!vote && <InviteGroup state={state} onCreated={onInvited} saveTrip={saveTripId} />}
             <Button variant="ink" onClick={() => share()} disabled={saving}>
               <Share2 className="size-4" />{saving ? "Saving…" : "Save / Share"}
             </Button>
@@ -426,18 +428,28 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
           <MoneyField label="Drinks / person / day" value={state.extras.drinksPerPersonPerDay} onChange={(v) => setExtra("drinksPerPersonPerDay", v)} />
           <MoneyField label="Transport / person (total)" value={state.extras.transportPerPerson} onChange={(v) => setExtra("transportPerPerson", v)} />
         </div>
+        {state.covered != null ? (
+          <p className="mt-3 flex items-center gap-2 rounded-2xl bg-card p-4 shadow-card">
+            <Crown className="size-5 shrink-0 text-primary" />
+            <span>
+              <span className="block font-semibold">{state.covered > 0 ? `${state.covered} covered by the group` : "Nobody is covered by the group"}</span>
+              <span className="text-sm text-muted-foreground">The cost is split between {t.payers} of {t.people}. Change who's covered in your guest list.</span>
+            </span>
+          </p>
+        ) : (
         <label className="mt-3 flex items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-card">
-          <span className="flex items-center gap-2">
-            <Crown className="size-5 text-primary" />
-              <span>
-                <span className="block font-semibold">
-                  {input.tripType === "bachelor" ? "Guest of honor goes free" : input.tripType === "couples" ? "One couple goes free" : "One person goes free"}
+            <span className="flex items-center gap-2">
+              <Crown className="size-5 text-primary" />
+                <span>
+                  <span className="block font-semibold">
+                    {input.tripType === "bachelor" ? "Guest of honor goes free" : input.tripType === "couples" ? "One couple goes free" : "One person goes free"}
+                  </span>
+                  <span className="text-sm text-muted-foreground">Split their share among the other {Math.max(0, t.people - 1)} guests</span>
                 </span>
-                <span className="text-sm text-muted-foreground">Split their share among the other {Math.max(0, t.people - 1)} guests</span>
-              </span>
-          </span>
-          <Switch checked={state.groomFree} onCheckedChange={(v) => setState((s) => ({ ...s, groomFree: v }))} />
-        </label>
+            </span>
+            <Switch checked={state.groomFree} onCheckedChange={(v) => setState((s) => ({ ...s, groomFree: v }))} />
+          </label>
+        )}
       </section>
 
       {actForm && (
@@ -472,7 +484,7 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
             </div>
             <div className="text-right">
               <div className="text-xs uppercase tracking-wider opacity-75">
-                Per person{state.groomFree && t.people > 1 ? ` (${t.payers} paying)` : ""}
+                Per person{t.payers < t.people ? ` (${t.payers} paying)` : ""}
               </div>
               <div className="font-display text-3xl font-extrabold text-sunset">{usd(t.perPerson)}</div>
             </div>
