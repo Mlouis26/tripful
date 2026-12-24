@@ -14,7 +14,7 @@ import { addPoll, castVote, getGroup, likeActivity, joinGroup, updateGroupTrip, 
 import { PaymentsPanel } from "@/components/PaymentsPanel";
 import { useGroupActivityHooks } from "@/components/GroupActivities";
 import { loadCreds, saveCreds, type GroupCreds } from "@/lib/group-store";
-import { activityLike, applyLocks, toActivity, withGroupActivities, withoutGroupActivities, closesInLabel, isClosed, pendingVoters, rankPolls, reminderMessage, type Choice, type GroupView, type PollKind, type PollView } from "@/lib/group";
+import { activityLike, applyLocks, toActivity, withGroupActivities, withoutGroupActivities, closesInLabel, isClosed, pendingVoters, rankPolls, reminderMessage, type Choice, type GroupView, type InviteView, type PollKind, type PollView } from "@/lib/group";
 import { tripTypeLabel, type TripState } from "@/lib/trip";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { GuestListPanel } from "@/components/GuestListPanel";
@@ -56,7 +56,7 @@ function GroupPage() {
   const fetchGroup = useServerFn(getGroup);
   const qc = useQueryClient();
   const qk = ["group", id, creds?.memberId ?? null];
-  const { data: g, isLoading } = useQuery({
+  const { data: loaded, isLoading } = useQuery({
     queryKey: qk,
     enabled: ready,
     refetchInterval: 4000, // live-ish counts without exposing votes to the browser directly
@@ -65,7 +65,7 @@ function GroupPage() {
   const refresh = () => qc.invalidateQueries({ queryKey: ["group", id] });
 
   if (!ready || isLoading) return <main className="grid min-h-screen place-items-center text-muted-foreground">Loading trip…</main>;
-  if (!g) {
+  if (!loaded) {
     return (
       <main className="grid min-h-screen place-items-center px-4 text-center">
         <div>
@@ -75,19 +75,21 @@ function GroupPage() {
       </main>
     );
   }
-  if (!g.me || !creds) return <JoinForm group={g} onJoined={(c) => { saveCreds(c); setCreds(c); }} />;
+  // Until this browser has joined, the server sends only the invite: no plan, guest list, votes or money.
+  const g = loaded.group;
+  if (!g || !g.me || !creds) return <JoinForm group={loaded.invite} onJoined={(c) => { saveCreds(c); setCreds(c); }} />;
   if (!g.planReady) return <PlanPending g={g} creds={creds} refresh={refresh} />;
   return <GroupBoard g={g} creds={creds} refresh={refresh} />;
 }
 
-function JoinForm({ group, onJoined }: { group: GroupView; onJoined: (c: GroupCreds) => void }) {
+function JoinForm({ group, onJoined }: { group: InviteView; onJoined: (c: GroupCreds) => void }) {
   const join = useServerFn(joinGroup);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const open = group.openNames;
   // With names waiting, the typed-name box appears only after "I'm not on the list".
   const [typing, setTyping] = useState(false);
-  const organizer = group.members.find((m) => m.isOrganizer)?.name;
+  const organizer = group.organizer;
   const go = async (who: { name: string } | { guestId: string }) => {
     setBusy(true);
     try {
@@ -101,10 +103,10 @@ function JoinForm({ group, onJoined }: { group: GroupView; onJoined: (c: GroupCr
   return (
     <main className="min-h-screen">
       <div className="mx-auto max-w-md px-4 py-16">
-        <p className="text-sm font-semibold uppercase tracking-widest text-primary">{tripTypeLabel(group.trip.input.tripType)}</p>
-        <h1 className="mt-1 text-4xl font-extrabold">{group.trip.input.destination}</h1>
+        <p className="text-sm font-semibold uppercase tracking-widest text-primary">{tripTypeLabel(group.tripType)}</p>
+        <h1 className="mt-1 text-4xl font-extrabold">{group.destination}</h1>
         <p className="mt-2 text-muted-foreground">
-          {organizer ? `${organizer} invited you` : "You're invited"} {group.planReady ? "to vote on stays, flights and activities." : "to this trip. The plan is still being put together."} {group.members.length} joined so far.
+          {organizer ? `${organizer} invited you` : "You're invited"} {group.planReady ? "to vote on stays, flights and activities." : "to this trip. The plan is still being put together."} {group.joined} joined so far.
         </p>
         {open.length > 0 && (
           <div className="mt-6 space-y-2 rounded-3xl bg-card p-5 shadow-card">

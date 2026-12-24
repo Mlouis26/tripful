@@ -4,6 +4,8 @@ import { z } from "zod";
 export const RESEND_SECONDS = 60;
 export const PHONE_CODE_LIMIT = 3;
 export const PHONE_CODE_WINDOW_MS = 60 * 60 * 1000;
+/** Shown wherever a code is entered. A number over its limit gets the same screen as one that was texted, so nobody can probe a number. */
+export const PHONE_CODE_HINT = "No text after a minute? Each number can get 3 codes an hour. Wait a while, then try again.";
 export function phoneRequestAllowed(requestCount: number) { return requestCount < PHONE_CODE_LIMIT; }
 export const verificationCodeSchema = z.string().regex(/^\d{6}$/, "Enter the 6-digit code.");
 export const emailSchema = z.string().trim().email("Enter a valid email address.").max(255);

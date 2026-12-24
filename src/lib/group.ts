@@ -61,6 +61,20 @@ export type GroupView = {
   openNames: { id: string; name: string }[];
 };
 
+/** All that someone who has not joined may see: enough to recognise the invite and pick their name. */
+export type InviteView = {
+  id: string; destination: string; tripType: TripState["input"]["tripType"]; planReady: boolean;
+  organizer: string | null; joined: number; openNames: { id: string; name: string }[];
+};
+/** What the group page loads: the plan, people, votes and money only when the caller proved they joined. */
+export type GroupLoad = { invite: InviteView; group: GroupView | null };
+export function inviteView(id: string, trip: TripState, planReady: boolean, members: { name: string; isOrganizer: boolean }[], openNames: { id: string; name: string }[]): InviteView {
+  return {
+    id, destination: trip.input.destination, tripType: trip.input.tripType, planReady,
+    organizer: members.find((m) => m.isOrganizer)?.name ?? null, joined: members.length, openNames,
+  };
+}
+
 /** Yes = 2 points, Maybe = 1, No = 0; ties broken by more Yes votes. */
 export function score(c: Counts) {
   return c.yes * 2 + c.maybe;

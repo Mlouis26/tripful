@@ -32,7 +32,7 @@ export const requestPhoneSignInCode = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { phoneCodeAllowed, recordPhoneCodeSent } = await import("./phone-request-limit.server");
     const limit = await phoneCodeAllowed(data.phone);
-    if (!limit.allowed) return { ok: false as const, error: limit.error };
+    if (!limit.allowed) return limit.error ? { ok: false as const, error: limit.error } : { ok: true as const };
     const url = process.env["SUPABASE_URL"];
     const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
     if (!url || !key) return { ok: false as const, error: "Phone sign-in is not configured yet. Please use email or Google meanwhile." };
@@ -48,7 +48,7 @@ export const requestPhoneLinkCode = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { phoneCodeAllowed, recordPhoneCodeSent } = await import("./phone-request-limit.server");
     const limit = await phoneCodeAllowed(data.phone);
-    if (!limit.allowed) return { ok: false as const, error: limit.error };
+    if (!limit.allowed) return limit.error ? { ok: false as const, error: limit.error } : { ok: true as const };
     const url = process.env["SUPABASE_URL"];
     const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
     const authorization = getRequest()?.headers.get("authorization");

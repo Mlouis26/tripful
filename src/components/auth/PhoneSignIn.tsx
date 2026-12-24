@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { TurnstileCaptcha } from "@/components/auth/TurnstileCaptcha";
-import { formatPhoneInput, normalizePhone, phoneAuthError, phoneCountries, phoneValidationError, RESEND_SECONDS, resendLabel, verificationCodeSchema } from "@/lib/phone";
+import { formatPhoneInput, normalizePhone, phoneAuthError, phoneCountries, PHONE_CODE_HINT, phoneValidationError, RESEND_SECONDS, resendLabel, verificationCodeSchema } from "@/lib/phone";
 import { requestPhoneSignInCode } from "@/lib/phone-auth.functions";
 
 export function PhoneFields({ country, value, onCountry, onValue, disabled = false }: {
@@ -89,7 +89,7 @@ export function PhoneSignIn({ siteKey, beforeSignIn }: { siteKey: string; before
       <TurnstileCaptcha siteKey={siteKey} resetKey={captchaReset} onToken={setCaptchaToken} />
       <Button type="submit" disabled={busy || !captchaToken} className="h-11 w-full"><MessageSquareText className="size-4" />{busy ? "Sending code…" : "Text me a sign-in code"}</Button>
     </form> : <form onSubmit={(event) => void verify(event)} className="space-y-4">
-      <div className="text-center"><p className="font-semibold">Enter your 6-digit code</p><p className="mt-1 break-words text-sm text-muted-foreground">Sent to {phone}</p></div>
+      <div className="text-center"><p className="font-semibold">Enter your 6-digit code</p><p className="mt-1 break-words text-sm text-muted-foreground">Sent to {phone}</p><p className="mt-1 text-xs text-muted-foreground">{PHONE_CODE_HINT}</p></div>
       <SixDigitCodeInput value={code} onChange={(next) => { setCode(next); setError(null); }} disabled={busy} />
       <Button type="submit" className="h-11 w-full" disabled={busy || code.length !== 6}>{busy ? "Checking code…" : "Verify and sign in"}</Button>
       <div className="space-y-2 border-t border-border pt-3">

@@ -9,7 +9,7 @@ import { PhoneFields, SixDigitCodeInput } from "@/components/auth/PhoneSignIn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { emailSchema, formatPhoneInput, normalizePhone, phoneAuthError, phoneValidationError, RESEND_SECONDS, resendLabel, verificationCodeSchema } from "@/lib/phone";
+import { emailSchema, formatPhoneInput, normalizePhone, phoneAuthError, PHONE_CODE_HINT, phoneValidationError, RESEND_SECONDS, resendLabel, verificationCodeSchema } from "@/lib/phone";
 import { requestPhoneLinkCode } from "@/lib/phone-auth.functions";
 
 function AddEmail() {
@@ -85,6 +85,7 @@ function AddPhone() {
       <Button type="submit" className="h-11" disabled={busy}>{busy ? "Sending code…" : "Verify phone number"}</Button>
     </form> : <form onSubmit={(event) => void verify(event)} className="space-y-3">
       <p className="text-sm text-muted-foreground">Enter the 6-digit code sent to <span className="font-medium text-foreground">{phone}</span>.</p>
+      <p className="text-xs text-muted-foreground">{PHONE_CODE_HINT}</p>
       <SixDigitCodeInput value={code} onChange={(next) => { setCode(next); setError(null); }} disabled={busy} label="Phone verification code" />
       <div className="flex flex-wrap gap-2"><Button type="submit" className="h-10" disabled={busy || code.length !== 6}>{busy ? "Verifying…" : "Confirm phone"}</Button><Button type="button" variant="outline" className="h-10" disabled={busy || seconds > 0} onClick={() => void requestCode()}>{resendLabel(seconds)}</Button></div>
       <Button type="button" variant="ghost" className="h-8 px-0" disabled={busy} onClick={() => { setStage("phone"); setPhone(""); setCode(""); setError(null); }}><ArrowLeft className="size-4" />Change phone number</Button>

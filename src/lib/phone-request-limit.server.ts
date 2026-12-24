@@ -15,7 +15,9 @@ export async function phoneCodeAllowed(phone: string) {
   await supabaseAdmin.from("phone_code_requests").delete().eq("phone_hash", hash).lt("requested_at", since);
   const recent = await supabaseAdmin.from("phone_code_requests").select("id", { count: "exact", head: true }).eq("phone_hash", hash).gte("requested_at", since);
   if (recent.error) return { allowed: false as const, error: "Could not request a code. Please try again." };
-  if (!phoneRequestAllowed(recent.count ?? 0)) return { allowed: false as const, error: "Too many code requests. You can request 3 codes per phone number per hour." };
+  // Over the limit: no code is sent, and the caller answers exactly as if one was. A different answer here would
+  // tell anyone whether a number they typed has been asking for codes.
+  if (!phoneRequestAllowed(recent.count ?? 0)) return { allowed: false as const, error: null };
   return { allowed: true as const };
 }
 

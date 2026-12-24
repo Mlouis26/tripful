@@ -54,6 +54,16 @@ describe("PhoneSignIn", () => {
     expect(input).toHaveValue("123456");
   });
 
+  it("shows the same code screen, with the limit hint, whether or not a text went out", async () => {
+    sendCode.mockResolvedValue({ ok: true });
+    render(<PhoneSignIn siteKey="test-site-key" />);
+    fireEvent.change(screen.getByLabelText("Phone number"), { target: { value: "2025550125" } });
+    fireEvent.click(screen.getByRole("button", { name: "Complete CAPTCHA" }));
+    fireEvent.click(screen.getByRole("button", { name: "Text me a sign-in code" }));
+    expect(await screen.findByText(/Each number can get 3 codes an hour/)).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("surfaces the three-per-hour request limit", async () => {
     sendCode.mockResolvedValue({ ok: false, error: "Too many code requests. You can request 3 codes per phone number per hour." });
     render(<PhoneSignIn siteKey="test-site-key" />);

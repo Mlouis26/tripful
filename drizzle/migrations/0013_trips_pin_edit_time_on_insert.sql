@@ -1,0 +1,1 @@
+CREATE TRIGGER trips_inserted_at BEFORE INSERT ON public.trips FOR EACH ROW EXECUTE FUNCTION public.touch_trip_updated_at();

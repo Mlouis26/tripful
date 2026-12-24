@@ -4,7 +4,7 @@ import type { TripState } from "./trip";
 import { hashToken as hash, newToken } from "./group-token";
 import { cleanName, headcount, MAX_GUESTS, nameKey } from "./guests";
 import { canGoFree, canRecordPaymentFor, HONOREE_ERROR, OWN_PAYMENT_ERROR, type PaymentMethod, type PaymentRow, type PaymentSettings } from "./payments";
-import type { Choice, GroupActivityView, GroupView, MemberView, PollKind, PollView } from "./group";
+import { inviteView, type Choice, type GroupActivityView, type GroupLoad, type GroupView, type MemberView, type PollKind, type PollView } from "./group";
 
 // No accounts: each guest gets a random token kept in their browser; only its hash is stored.
 // All tables are server-only; every write checks the token here.
@@ -81,28 +81,35 @@ export const joinGroup = createServerFn({ method: "POST" })
 
 export const getGroup = createServerFn({ method: "POST" })
   .validator((d) => z.object({ groupId: z.string().uuid(), memberId: z.string().uuid().optional(), token: z.string().max(100).optional() }).parse(d))
-  .handler(async ({ data }): Promise<GroupView | null> => {
+  .handler(async ({ data }): Promise<GroupLoad | null> => {
     const db = await admin();
     const { data: g } = await db.from("trip_groups").select("id, trip, payment_settings, auto_vote_activities, owner_user_id, plan_ready").eq("id", data.groupId).maybeSingle();
     if (!g) return null;
-    const [{ data: ms }, { data: ps }, { data: pays }, { data: acts }, { data: gl }] = await Promise.all([
+    const [{ data: ms }, { data: gl }] = await Promise.all([
       db.from("group_members").select("id, name, is_organizer, token_hash, origin").eq("group_id", g.id).order("joined_at"),
-      db.from("poll_items").select("*").eq("group_id", g.id).order("created_at"),
-      db.from("payments").select("*").eq("group_id", g.id).order("received_at"),
-      db.from("group_activities").select("*").eq("group_id", g.id).order("created_at"),
       // Names and marks only. The phone column is never selected here, so it cannot reach a guest's browser.
       db.from("group_guests").select("id, name, covered, member_id").eq("group_id", g.id).order("created_at"),
     ]);
     const guests = gl ?? [];
-    const pollIds = (ps ?? []).map((p) => p.id);
-    const { data: vs } = pollIds.length
-      ? await db.from("poll_votes").select("poll_item_id, member_id, choice").in("poll_item_id", pollIds)
-      : { data: [] as { poll_item_id: string; member_id: string; choice: string }[] };
+    const openNames = guests.filter((x) => !x.member_id).map((x) => ({ id: x.id, name: x.name }));
+    const invite = inviteView(g.id, g.trip as unknown as TripState, g.plan_ready, (ms ?? []).map((m) => ({ name: m.name, isOrganizer: m.is_organizer })), openNames);
     let meId: string | null = null;
     if (data.memberId && data.token) {
       const m = (ms ?? []).find((x) => x.id === data.memberId);
       if (m && m.token_hash === (await hash(data.token))) meId = m.id;
     }
+    // The link alone only shows the invite. The plan, who joined, votes and money need a current member's pass,
+    // so someone the organizer removed (or anyone who merely has the link) stops seeing them.
+    if (!meId) return { invite, group: null };
+    const [{ data: ps }, { data: pays }, { data: acts }] = await Promise.all([
+      db.from("poll_items").select("*").eq("group_id", g.id).order("created_at"),
+      db.from("payments").select("*").eq("group_id", g.id).order("received_at"),
+      db.from("group_activities").select("*").eq("group_id", g.id).order("created_at"),
+    ]);
+    const pollIds = (ps ?? []).map((p) => p.id);
+    const { data: vs } = pollIds.length
+      ? await db.from("poll_votes").select("poll_item_id, member_id, choice").in("poll_item_id", pollIds)
+      : { data: [] as { poll_item_id: string; member_id: string; choice: string }[] };
     const members: MemberView[] = (ms ?? []).map((m) => ({
       id: m.id, name: m.name, isOrganizer: m.is_organizer, origin: m.origin,
       covered: guests.some((x) => x.member_id === m.id && x.covered),
@@ -130,9 +137,9 @@ export const getGroup = createServerFn({ method: "POST" })
     const trip: TripState = !g.owner_user_id ? stored : guests.length
       ? { ...bare, input: { ...stored.input, people: headcount(guests) }, covered: guests.filter((x) => x.covered).length }
       : bare;
-    return {
+    const group: GroupView = {
       planReady: g.plan_ready, hasOwner: !!g.owner_user_id,
-      openNames: guests.filter((x) => !x.member_id).map((x) => ({ id: x.id, name: x.name })),
+      openNames,
       id: g.id, trip, me: members.find((m) => m.id === meId) ?? null, members, polls,
       paymentSettings: (g.payment_settings ?? {}) as PaymentSettings,
       payments: meRow?.is_organizer ? allPays : allPays.filter((p) => p.memberId === meId),
@@ -144,6 +151,7 @@ export const getGroup = createServerFn({ method: "POST" })
         durationHours: a.duration_hours == null ? null : Number(a.duration_hours),
       })),
     };
+    return { invite, group };
   });
 
 export const addPoll = createServerFn({ method: "POST" })

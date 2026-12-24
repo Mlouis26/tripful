@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyLocks, closesInLabel, pendingVoters, rankPolls, type MemberView, type PollView } from "./group";
+import { inviteView, applyLocks, closesInLabel, pendingVoters, rankPolls, type MemberView, type PollView } from "./group";
 import { calcTotals, defaultExtras, plannedActivityIds, type TripState } from "./trip";
 
 const trip: TripState = {
@@ -53,5 +53,15 @@ describe("locked picks and set plans", () => {
       selectedStayId: null, selectedActivityIds: [], extras: { foodPerPersonPerDay: 0, drinksPerPersonPerDay: 0, transportPerPerson: 0 }, groomFree: false,
     };
     expect(applyLocks(state, [{ kind: "activity", refId: "a1", locked: true }]).itinerary).toEqual({ "0:evening": ["a1"] });
+  });
+});
+
+describe("invite shown before joining", () => {
+  it("carries only the destination, organizer, a joined count and the unclaimed names", () => {
+    const trip = { input: { destination: "Austin, TX", tripType: "group", people: 6 }, suggestions: { activities: [{ id: "a1" }] } } as unknown as TripState;
+    const v = inviteView("g1", trip, true, [{ name: "Sam", isOrganizer: true }, { name: "Jo", isOrganizer: false }], [{ id: "x", name: "Lee" }]);
+    expect(v).toEqual({ id: "g1", destination: "Austin, TX", tripType: "group", planReady: true, organizer: "Sam", joined: 2, openNames: [{ id: "x", name: "Lee" }] });
+    expect(JSON.stringify(v)).not.toContain("Jo");
+    expect(JSON.stringify(v)).not.toContain("a1");
   });
 });
