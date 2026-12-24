@@ -32,10 +32,21 @@ export const requestPhoneSignInCode = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { phoneCodeAllowed, recordPhoneCodeSent } = await import("./phone-request-limit.server");
     const limit = await phoneCodeAllowed(data.phone);
-    if (!limit.allowed) return limit.error ? { ok: false as const, error: limit.error } : { ok: true as const };
+    if (!limit.allowed && limit.error) return { ok: false as const, error: limit.error };
     const url = process.env["SUPABASE_URL"];
     const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
     if (!url || !key) return { ok: false as const, error: "Phone sign-in is not configured yet. Please use email or Google meanwhile." };
+    if (!limit.allowed) {
+      // Over the limit: nothing is texted, but the visitor check still has to pass, exactly as it would for a
+      // number under the limit. Otherwise a made-up check would get "sent" here and "check failed" there, and
+      // the difference would give the limit away. A password sign-in for an account that cannot exist makes
+      // the auth service run the same check without sending anything.
+      const probe = await publicAuthClient(url, key).auth.signInWithPassword({
+        email: `no-such-user-${crypto.randomUUID()}@invalid.tripful.app`, password: crypto.randomUUID(), options: { captchaToken: data.captchaToken },
+      });
+      if (probe.error && probe.error.message.toLowerCase().includes("captcha")) return { ok: false as const, error: phoneAuthError(probe.error) };
+      return { ok: true as const };
+    }
     const { error } = await publicAuthClient(url, key).auth.signInWithOtp({ phone: data.phone, options: { captchaToken: data.captchaToken } });
     if (error) return { ok: false as const, error: phoneAuthError(error) };
     await recordPhoneCodeSent(data.phone);
