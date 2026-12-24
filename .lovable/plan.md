@@ -16,9 +16,9 @@ Add an organizer-only review on the existing group page. Reuse the existing poll
 - Open a phone-friendly review dialog with full-width rows and large tap targets.
 - Rank stay options with `rankPolls`, showing Yes, Maybe, No and points for each. Use a single-choice control. If stay polls exist, exactly one valid stay is required; if none exist, preserve the current stay without blocking an activity-only review.
 - Preselect the highest-ranked stay unless the first two tie on both points and Yes votes. In that case show a tie notice and require an explicit choice. A zero-vote tie also requires a choice.
-- Show activity checkboxes, preselected when Yes votes reach `ceil(group size / 2)`. An activity may still be picked manually; zero activities is valid.
+- Show activity checkboxes, preselected when Yes votes reach `ceil(group size / 2)`. Group size is the full invited headcount: organizer, covered guests and unclaimed names. An activity may still be picked manually; zero activities is valid.
 - Review flight options per departure city, choosing one option for each city that has options. Keep existing flight selections for cities without flight polls. Do not invent flights, fares or flight details.
-- Group-size denominator awaits the user's answer: full invited headcount or joined members. Covered people count for voting, even though they do not pay.
+- Covered people count for voting, even though they do not pay.
 - Reuse `pendingVoters` and `reminderMessage` to show incomplete voters and **Copy reminder**. Keep names of unclaimed invitees separate so they are not falsely described as members who voted.
 
 ## 2. Matching estimate and final plan
@@ -77,7 +77,8 @@ No new public tables, no removed columns, and no changes to historical votes or 
 - Browser-check at 390px and desktop: review defaults, manual tie choice, changing estimate, reminder copy, confirm, guest final banner/disabled votes, reopen confirmation/payment warning, and My trips status control.
 - Run the full project test command with limited workers and read the fresh typecheck result. Request the independent security review before final browser checks because permissions and transactional writes change.
 
-## Decisions still open
-1. Whether the activity threshold uses invited headcount or only joined members.
+## Decisions confirmed
+- Flight polls: choose one option per departure city where options exist.
+- Activity threshold: use everyone invited, including the organizer, covered guests and unclaimed names.
 
 Other limits: clipboard behaviour and native sharing are unchanged; no external messages are sent. Browser checks need a signed-in organizer test session and a separate guest session; no real payments or paid AI calls are needed.
