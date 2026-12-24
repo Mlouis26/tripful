@@ -17,14 +17,14 @@ Add an organizer-only review on the existing group page. Reuse the existing poll
 - Rank stay options with `rankPolls`, showing Yes, Maybe, No and points for each. Use a single-choice control. If stay polls exist, exactly one valid stay is required; if none exist, preserve the current stay without blocking an activity-only review.
 - Preselect the highest-ranked stay unless the first two tie on both points and Yes votes. In that case show a tie notice and require an explicit choice. A zero-vote tie also requires a choice.
 - Show activity checkboxes, preselected when Yes votes reach `ceil(group size / 2)`. An activity may still be picked manually; zero activities is valid.
-- Flight treatment awaits the user's answer: either select per departure city or retain current flight selections and show flight votes for reference. Do not invent flights, fares or flight details.
+- Review flight options per departure city, choosing one option for each city that has options. Keep existing flight selections for cities without flight polls. Do not invent flights, fares or flight details.
 - Group-size denominator awaits the user's answer: full invited headcount or joined members. Covered people count for voting, even though they do not pay.
 - Reuse `pendingVoters` and `reminderMessage` to show incomplete voters and **Copy reminder**. Keep names of unclaimed invitees separate so they are not falsely described as members who voted.
 
 ## 2. Matching estimate and final plan
 - Add one pure results-selection helper used for the preview and the server action.
 - Start from the latest plan with guest activities merged. Remove unchosen poll-backed activities from both legacy selected ids and itinerary slots; retain non-polled activities, extras, entered flights and already-decided set plans.
-- Apply the chosen stay and activities using the existing lock/placement logic. Never place a chosen activity into a slot blocked by a set plan; flag a placement conflict rather than overwriting an event.
+- Apply the chosen stay, activities and per-departure-city flight selections using the existing lock/placement logic. Never place a chosen activity into a slot blocked by a set plan; flag a placement conflict rather than overwriting an event.
 - Calculate the live shared per-person estimate with `calcTotals`; label flights as separate, matching today's calculator. Keep Payments using the existing flight split and `costChanged` flag.
 - Validate selected ids and references on the server against the current group, never accept a client-provided final trip or total. If the plan or poll list changed while reviewing, request a refreshed review rather than overwriting newer work.
 
@@ -71,14 +71,13 @@ No new public tables, no removed columns, and no changes to historical votes or 
 - Generated migration and database types through the platform tools.
 
 ## Checks after approval
-- Keep every existing test passing. Add tie tests (including zero votes and equal points with unequal Yes votes), exact-half/odd-headcount defaults, one-stay validation, deselected activities excluded from totals, set-plan preservation, and preview/final total equality.
+- Keep every existing test passing. Add tie tests (including zero votes and equal points with unequal Yes votes), exact-half/odd-headcount defaults, one-stay validation, one flight choice per departure city, deselected activities excluded from totals, set-plan preservation, and preview/final total equality.
 - Test finalized/reopened status and My trips synchronization, restoring prior locks, and preserving recorded payments.
 - Exercise real server paths: guests cannot lock/reopen; both vote paths reject chosen and Not picked options after finalization; simultaneous vote/lock cannot save a late vote; transaction failure leaves no partial result.
 - Browser-check at 390px and desktop: review defaults, manual tie choice, changing estimate, reminder copy, confirm, guest final banner/disabled votes, reopen confirmation/payment warning, and My trips status control.
 - Run the full project test command with limited workers and read the fresh typecheck result. Request the independent security review before final browser checks because permissions and transactional writes change.
 
 ## Decisions still open
-1. How flight polls should participate in this review.
-2. Whether the activity threshold uses invited headcount or only joined members.
+1. Whether the activity threshold uses invited headcount or only joined members.
 
 Other limits: clipboard behaviour and native sharing are unchanged; no external messages are sent. Browser checks need a signed-in organizer test session and a separate guest session; no real payments or paid AI calls are needed.
