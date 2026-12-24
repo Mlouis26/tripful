@@ -40,13 +40,19 @@ export type PollView = {
   deadline: string | null;
   anonymous: boolean;
   locked: boolean;
+  /** An option the organizer did not pick when results were finalized. */
+  notPicked?: boolean | undefined;
   counts: Counts;
   voters: { name: string; choice: Choice }[];
   myChoice: Choice | null;
 };
 export type MemberView = { id: string; name: string; isOrganizer: boolean; votedPollIds: string[]; origin: string | null; /** Marked "covered by the group" on the organizer's guest list. */ covered?: boolean | undefined };
+export type GroupStatus = "draft" | "voting" | "finalized";
 export type GroupView = {
   id: string; trip: TripState; me: MemberView | null; members: MemberView[]; polls: PollView[];
+  status: GroupStatus;
+  /** Raw group plan used as the stale-review revision; present for the organizer only. */
+  reviewSource?: TripState | undefined;
   paymentSettings: PaymentSettings;
   /** Organizer sees every payment; a guest sees only their own. */
   payments: PaymentRow[];
@@ -99,14 +105,14 @@ export function closesInLabel(deadline: string | null, now = Date.now()): string
 }
 
 /** The thumbs-up on an activity card: a Yes vote in that activity's poll. */
-export function activityLike(polls: Pick<PollView, "kind" | "refId" | "counts" | "myChoice" | "locked" | "deadline">[], refId: string, now = Date.now()) {
+export function activityLike(polls: Pick<PollView, "kind" | "refId" | "counts" | "myChoice" | "locked" | "notPicked" | "deadline">[], refId: string, now = Date.now()) {
   const p = polls.find((x) => x.kind === "activity" && x.refId === refId);
-  return { count: p?.counts.yes ?? 0, mine: p?.myChoice === "yes", closed: !!p && (p.locked || isClosed(p.deadline, now)) };
+  return { count: p?.counts.yes ?? 0, mine: p?.myChoice === "yes", closed: !!p && (p.locked || p.notPicked || isClosed(p.deadline, now)) };
 }
 
 /** Guests who still have an open poll to vote on. */
 export function pendingVoters(members: MemberView[], polls: PollView[], now = Date.now()): MemberView[] {
-  const open = polls.filter((p) => !p.locked && !isClosed(p.deadline, now)).map((p) => p.id);
+  const open = polls.filter((p) => !p.locked && !p.notPicked && !isClosed(p.deadline, now)).map((p) => p.id);
   if (!open.length) return [];
   return members.filter((m) => open.some((id) => !m.votedPollIds.includes(id)));
 }
@@ -133,7 +139,8 @@ export function applyLocks(state: TripState, polls: Pick<PollView, "kind" | "ref
     // Slots covered by a set plan are never filled automatically.
     const covered = setPlanSlots(state.input);
     const all = days.flatMap((_, d) => slots.map((s) => slotKey(d, s.id)));
-    const keys = all.some((k) => !covered[k]) ? all.filter((k) => !covered[k]) : all;
+    const keys = all.filter((k) => !covered[k]);
+    if (!keys.length) continue;
     const key =
       keys.find((k) => slotHours(it[k] ?? [], state.suggestions.activities) + (act.durationHours ?? 0) <= OVERLOAD_HOURS) ??
       keys[keys.length - 1] ?? slotKey(0, "evening");

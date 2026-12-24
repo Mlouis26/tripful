@@ -279,6 +279,7 @@ export type Database = {
           kind: string
           label: string
           locked: boolean
+          not_picked: boolean
           ref_id: string
         }
         ComputedFields: never
@@ -291,6 +292,7 @@ export type Database = {
           kind: string
           label: string
           locked?: boolean
+          not_picked?: boolean
           ref_id: string
         }
         Update: {
@@ -302,6 +304,7 @@ export type Database = {
           kind?: string
           label?: string
           locked?: boolean
+          not_picked?: boolean
           ref_id?: string
         }
         Relationships: [
@@ -381,7 +384,9 @@ export type Database = {
           owner_user_id: string | null
           payment_settings: NonNullable<Json>
           plan_ready: boolean
+          results_review: Json | null
           source_trip_id: string | null
+          status: string
           trip: NonNullable<Json>
         }
         ComputedFields: never
@@ -392,7 +397,9 @@ export type Database = {
           owner_user_id?: string | null
           payment_settings?: NonNullable<Json>
           plan_ready?: boolean
+          results_review?: Json | null
           source_trip_id?: string | null
+          status?: string
           trip: NonNullable<Json>
         }
         Update: {
@@ -402,7 +409,9 @@ export type Database = {
           owner_user_id?: string | null
           payment_settings?: NonNullable<Json>
           plan_ready?: boolean
+          results_review?: Json | null
           source_trip_id?: string | null
+          status?: string
           trip?: NonNullable<Json>
         }
         Relationships: []
@@ -479,7 +488,47 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      cast_group_vote: {
+        Args: {
+          p_choice: string
+          p_group_id: string
+          p_member_id: string
+          p_poll_id: string
+        }
+        Returns: Json
+      }
+      finalize_group_results: {
+        Args: {
+          p_expected_polls: Json
+          p_expected_trip: Json
+          p_final_trip: Json
+          p_group_id: string
+          p_selected_poll_ids: string[]
+        }
+        Returns: Json
+      }
+      reopen_group_results: {
+        Args: { p_group_id: string; p_status?: string }
+        Returns: Json
+      }
+      set_activity_vote: {
+        Args: {
+          p_group_id: string
+          p_label: string
+          p_member_id: string
+          p_on: boolean
+          p_ref_id: string
+        }
+        Returns: Json
+      }
+      set_group_status: {
+        Args: { p_group_id: string; p_status: string }
+        Returns: Json
+      }
+      sync_group_trip: {
+        Args: { p_status: string; p_trip: Json; p_trip_id: string }
+        Returns: undefined
+      }
     }
     Enums: {
       [_ in never]: never

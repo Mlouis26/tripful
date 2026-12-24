@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Json } from "@/integrations/supabase/types";
 import { draftSchema, guestOwnsTrip, tripColumns } from "./persistence";
+import { changeLinkedTripStatus } from "./group-results.server";
 
 const tokenSchema = z.string().min(64).max(100);
 const saveSchema = z.object({ id: z.string().uuid(), snapshot: draftSchema });
@@ -62,11 +63,18 @@ export const listOwnedTrips = createServerFn({ method: "POST" }).middleware([req
   return data;
 });
 
-export const changeOwnedTrip = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator((d) => z.object({ id: z.string().uuid(), action: z.enum(["rename", "duplicate", "delete", "status"]), name: z.string().trim().min(1).max(120).optional(), status: z.enum(["draft", "voting", "finalized"]).optional() }).parse(d)).handler(async ({ data, context }) => {
+export const changeOwnedTrip = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator((d) => z.object({ id: z.string().uuid(), action: z.enum(["rename", "duplicate", "delete", "status"]), name: z.string().trim().min(1).max(120).optional(), status: z.enum(["draft", "voting", "finalized"]).optional(), confirmReopen: z.boolean().optional() }).parse(d)).handler(async ({ data, context }) => {
   if (data.action === "delete") {
     const { error } = await context.supabase.from("trips").delete().eq("id", data.id);
     if (error) throw new Error("Could not delete trip.");
     return { id: data.id };
+  }
+  if (data.action === "status") {
+    if (!data.status) throw new Error("Choose a status.");
+    const linked = await changeLinkedTripStatus(context.userId, data.id, data.status, data.confirmReopen ?? false);
+    if (linked.kind === "review") return { id: data.id, reviewGroupId: linked.groupId };
+    if (linked.kind === "confirm") return { id: data.id, reopenGroupId: linked.groupId, hasPayments: linked.hasPayments };
+    if (linked.kind === "done") return { id: data.id };
   }
   if (data.action === "rename" || data.action === "status") {
     if (data.action === "rename" && !data.name) throw new Error("Enter a trip name.");

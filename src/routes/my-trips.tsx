@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
@@ -24,6 +24,7 @@ function MyTrips() {
   const profileFn = useServerFn(getProfile);
   const saveProfile = useServerFn(updateProfile);
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const trips = useQuery({ queryKey: ["my-trips", user?.id], queryFn: () => list(), enabled: ready && Boolean(user) });
   const profile = useQuery({ queryKey: ["profile", user?.id], queryFn: () => profileFn(), enabled: ready && Boolean(user) });
   const [edit, setEdit] = useState<{ id: string; name: string; action: "rename" | "delete" } | null>(null);
@@ -31,12 +32,22 @@ function MyTrips() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [displayName, setDisplayName] = useState("");
   const [busy, setBusy] = useState(false);
-  async function act(id: string, action: "rename" | "duplicate" | "delete" | "status", status?: "draft" | "voting" | "finalized") {
+  const [reopen, setReopen] = useState<{ id: string; name: string; status: "draft" | "voting"; hasPayments: boolean } | null>(null);
+  async function act(id: string, action: "rename" | "duplicate" | "delete" | "status", status?: "draft" | "voting" | "finalized", confirmReopen = false) {
     setBusy(true);
     try {
-      await change({ data: { id, action, ...(action === "rename" ? { name } : {}), ...(status ? { status } : {}) } });
+      const result = await change({ data: { id, action, ...(action === "rename" ? { name } : {}), ...(status ? { status } : {}), ...(confirmReopen ? { confirmReopen: true } : {}) } });
+      if ("reviewGroupId" in result && result.reviewGroupId) {
+        await navigate({ to: "/group/$id", params: { id: result.reviewGroupId }, search: { review: true } });
+        return;
+      }
+      if ("reopenGroupId" in result && result.reopenGroupId && status && status !== "finalized") {
+        const tripName = trips.data?.find((t) => t.id === id)?.name ?? "this trip";
+        setReopen({ id, name: tripName, status, hasPayments: "hasPayments" in result && result.hasPayments === true });
+        return;
+      }
       if (action === "delete" && activeTripId() === id) setActiveTripId(null);
-      setEdit(null); await queryClient.invalidateQueries({ queryKey: ["my-trips"] });
+      setEdit(null); setReopen(null); await queryClient.invalidateQueries({ queryKey: ["my-trips"] });
       toast.success(action === "duplicate" ? "Trip duplicated" : action === "delete" ? "Trip deleted" : "Trip updated");
     } catch (e) { toast.error(e instanceof Error ? e.message : "Could not update trip."); }
     finally { setBusy(false); }
@@ -57,6 +68,7 @@ function MyTrips() {
       </div>}
     </>}
     <Dialog open={Boolean(edit)} onOpenChange={(open) => { if (!open && !busy) setEdit(null); }}><DialogContent><DialogHeader><DialogTitle>{edit?.action === "delete" ? "Delete this trip?" : "Rename trip"}</DialogTitle></DialogHeader>{edit?.action === "delete" ? <p>This removes “{edit.name}” from your saved trips. Existing shared copies are unchanged.</p> : <Input aria-label="Trip name" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />}<DialogFooter><Button variant="outline" disabled={busy} onClick={() => setEdit(null)}>Cancel</Button><Button disabled={busy || (edit?.action === "rename" && !name.trim())} onClick={() => { if (edit) void act(edit.id, edit.action); }}>{busy ? "Saving…" : edit?.action === "delete" ? "Delete trip" : "Save name"}</Button></DialogFooter></DialogContent></Dialog>
+    <Dialog open={Boolean(reopen)} onOpenChange={(open) => { if (!open && !busy) setReopen(null); }}><DialogContent><DialogHeader><DialogTitle>Reopen voting for {reopen?.name}?</DialogTitle></DialogHeader><p>This restores the plan from before the results were locked and reopens the group&apos;s votes.</p>{reopen?.hasPayments && <p className="rounded-2xl bg-secondary p-3 text-sm">Payments are already recorded. They stay in place, so check the amounts against the restored costs.</p>}<DialogFooter><Button variant="outline" disabled={busy} onClick={() => setReopen(null)}>Keep final results</Button><Button disabled={busy} onClick={() => { if (reopen) void act(reopen.id, "status", reopen.status, true); }}>{busy ? "Reopening…" : "Reopen voting"}</Button></DialogFooter></DialogContent></Dialog>
     <Dialog open={profileOpen} onOpenChange={setProfileOpen}><DialogContent><DialogHeader><DialogTitle>Your profile</DialogTitle></DialogHeader><label className="space-y-2 text-sm font-medium">Display name<Input value={displayName} maxLength={100} onChange={(e) => setDisplayName(e.target.value)} /></label><DialogFooter><Button disabled={busy} onClick={async () => { setBusy(true); try { await saveProfile({ data: { displayName } }); await queryClient.invalidateQueries({ queryKey: ["profile"] }); setProfileOpen(false); toast.success("Profile saved"); } catch { toast.error("Could not save your profile."); } finally { setBusy(false); } }}>Save profile</Button></DialogFooter></DialogContent></Dialog>
   </main>;
 }

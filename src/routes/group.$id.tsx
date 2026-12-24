@@ -18,9 +18,11 @@ import { activityLike, applyLocks, toActivity, withGroupActivities, withoutGroup
 import { tripTypeLabel, type TripState } from "@/lib/trip";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { GuestListPanel } from "@/components/GuestListPanel";
+import { LockResultsReview } from "@/components/LockResultsReview";
 import { useTripAuth } from "@/components/TripAuth";
 
 export const Route = createFileRoute("/group/$id")({
+  validateSearch: (s: Record<string, unknown>): { review?: boolean } => ({ ...(s["review"] === true || s["review"] === "true" ? { review: true } : {}) }),
   head: () => ({
     meta: [
       { title: "Vote on the trip — Tripful" },
@@ -47,6 +49,7 @@ const choices: { id: Choice; label: string }[] = [
 
 function GroupPage() {
   const { id } = Route.useParams();
+  const { review } = Route.useSearch();
   const [creds, setCreds] = useState<GroupCreds | null>(null);
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -79,7 +82,7 @@ function GroupPage() {
   const g = loaded.group;
   if (!g || !g.me || !creds) return <JoinForm group={loaded.invite} onJoined={(c) => { saveCreds(c); setCreds(c); }} />;
   if (!g.planReady) return <PlanPending g={g} creds={creds} refresh={refresh} />;
-  return <GroupBoard g={g} creds={creds} refresh={refresh} />;
+  return <GroupBoard g={g} creds={creds} refresh={refresh} reviewRequested={review === true} />;
 }
 
 function JoinForm({ group, onJoined }: { group: InviteView; onJoined: (c: GroupCreds) => void }) {
@@ -203,9 +206,12 @@ function PlanPending({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; r
   );
 }
 
-function GroupBoard({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; refresh: () => void }) {
+function GroupBoard({ g, creds, refresh, reviewRequested = false }: { g: GroupView; creds: GroupCreds; refresh: () => void; reviewRequested?: boolean }) {
   const me = g.me!;
   const isOrg = me.isOrganizer;
+  const finalized = g.status === "finalized";
+  const [reviewOpen, setReviewOpen] = useState(reviewRequested);
+  useEffect(() => { if (reviewRequested) setReviewOpen(true); }, [reviewRequested]);
   const add = useServerFn(addPoll);
   const upd = useServerFn(updatePoll);
   const vote = useServerFn(castVote);
@@ -214,7 +220,7 @@ function GroupBoard({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; re
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Organizer edits to the plan are saved to the group (debounced) so everyone sees the same costs.
   const onPlanChange = (t: TripState) => {
-    if (!isOrg) return;
+    if (!isOrg || finalized) return;
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       saveTrip({ data: { ...creds, trip: withoutGroupActivities(t) as unknown as Record<string, unknown> } }).then(refresh, () => toast.error("Couldn't save your changes."));
@@ -233,7 +239,7 @@ function GroupBoard({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; re
   };
 
   const hooks: VoteHooks = {
-    canAdd: isOrg,
+    canAdd: isOrg && !finalized,
     has: (kind, refId) => g.polls.some((p) => p.kind === kind && p.refId === refId),
     add: (kind, refId, label) => run(add({ data: { ...creds, kind, refId, label } }), "Added to the vote"),
     like: (refId) => activityLike(g.polls, refId),
@@ -271,11 +277,13 @@ function GroupBoard({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; re
             </div>
             <div className="flex flex-wrap gap-2">
               {isOrg && <GuestListButton g={g} creds={creds} refresh={refresh} />}
+              {isOrg && <Button variant={finalized ? "outline" : "hero"} className="rounded-full" onClick={() => setReviewOpen(true)}><Lock className="size-4" />{finalized ? "Final results" : "Review & lock results"}</Button>}
               <Button variant="outline" className="rounded-full" onClick={() => copy(url, "Invite link copied!")}>
                 <Copy className="size-4" />Copy invite link
               </Button>
             </div>
           </div>
+          {finalized && <div role="status" className="mt-4 flex items-center gap-2 rounded-2xl bg-secondary p-3 text-sm font-semibold"><Lock className="size-4 text-primary" />Voting closed. This is the final plan.</div>}
           <TabsList className="mt-4 w-full justify-start overflow-x-auto rounded-full sm:w-auto">
             <TabsTrigger value="vote" className="rounded-full">Vote</TabsTrigger>
             <TabsTrigger value="top" className="rounded-full">Top picks</TabsTrigger>
@@ -295,6 +303,7 @@ function GroupBoard({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; re
                   key={p.id}
                   p={p}
                   isOrg={isOrg}
+                  finalized={finalized}
                   onVote={(c) => run(vote({ data: { ...creds, pollId: p.id, choice: c } }))}
                   onUpdate={(patch) => run(upd({ data: { ...creds, pollId: p.id, ...patch } }))}
                 />
@@ -315,7 +324,8 @@ function GroupBoard({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; re
                     <p className="text-sm text-muted-foreground">{p.counts.yes} yes · {p.counts.maybe} maybe · {p.counts.no} no</p>
                   </div>
                   {p.locked && <span className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-xs font-bold text-primary-foreground"><Lock className="size-3" />Locked in</span>}
-                  {isOrg && (
+                  {p.notPicked && <span className="inline-flex items-center rounded-full bg-muted px-3 py-1 text-xs font-bold text-muted-foreground">Not picked</span>}
+                  {isOrg && !finalized && (
                     <Button size="sm" variant={p.locked ? "outline" : "hero"} className="rounded-full" onClick={() => run(upd({ data: { ...creds, pollId: p.id, locked: !p.locked } }), p.locked ? "Unlocked" : "Locked in")}>
                       {p.locked ? <><Unlock className="size-4" />Unlock</> : <><Lock className="size-4" />Lock in</>}
                     </Button>
@@ -357,7 +367,7 @@ function GroupBoard({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; re
           <p className="mx-auto max-w-5xl px-4 pt-4 text-sm text-muted-foreground">
             {isOrg ? "Your changes save for the whole group. Tap “Add to vote” on a flight or stay to put it to the group. A thumbs-up on an activity puts it in the vote too." : "The organizer edits the plan. You can thumbs-up activities and add your own here, and vote on everything in the Vote tab."}
           </p>
-          <TripPlanner key={`${lockSig}:${g.trip.input.people}:${g.trip.covered ?? ""}`} initial={planned} vote={hooks} readOnly={!isOrg} onChange={onPlanChange} group={groupHooks} groupActivities={groupActs} />
+          <TripPlanner key={`${lockSig}:${g.status}:${g.trip.input.people}:${g.trip.covered ?? ""}`} initial={planned} vote={hooks} readOnly={!isOrg || finalized} resultsClosed={finalized} onChange={onPlanChange} group={groupHooks} groupActivities={groupActs} />
           {groupHooks.dialog}
         </TabsContent>
 
@@ -365,6 +375,7 @@ function GroupBoard({ g, creds, refresh }: { g: GroupView; creds: GroupCreds; re
           <PaymentsPanel g={g} creds={creds} trip={planned} refresh={refresh} copy={copy} />
         </TabsContent>
       </Tabs>
+      {isOrg && <LockResultsReview g={g} creds={creds} refresh={refresh} open={reviewOpen} onOpenChange={setReviewOpen} />}
     </main>
   );
 }
@@ -377,8 +388,8 @@ function Empty({ isOrg }: { isOrg: boolean }) {
   );
 }
 
-function PollCard({ p, isOrg, onVote, onUpdate }: {
-  p: PollView; isOrg: boolean; onVote: (c: Choice) => void;
+function PollCard({ p, isOrg, finalized, onVote, onUpdate }: {
+  p: PollView; isOrg: boolean; finalized: boolean; onVote: (c: Choice) => void;
   onUpdate: (patch: { deadline?: string | null; anonymous?: boolean; remove?: boolean }) => void;
 }) {
   const closed = isClosed(p.deadline);
@@ -390,6 +401,7 @@ function PollCard({ p, isOrg, onVote, onUpdate }: {
         <p className="flex items-center gap-1.5 font-semibold">{kindIcon[p.kind]}{p.label}</p>
         <div className="flex shrink-0 flex-wrap justify-end gap-1 text-xs font-semibold">
           {p.locked && <span className="inline-flex items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-primary-foreground"><Lock className="size-3" />Locked</span>}
+          {p.notPicked && <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-muted-foreground">Not picked</span>}
           {label && <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5", closed ? "bg-muted text-muted-foreground" : "bg-secondary text-secondary-foreground")}><Clock className="size-3" />{label}</span>}
           {p.anonymous && <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-muted-foreground"><EyeOff className="size-3" />Anonymous</span>}
         </div>
@@ -403,7 +415,7 @@ function PollCard({ p, isOrg, onVote, onUpdate }: {
               type="button"
               role="radio"
               aria-checked={on}
-              disabled={closed || p.locked}
+              disabled={closed || p.locked || p.notPicked || finalized}
               onClick={() => onVote(c.id)}
               className={cn("rounded-xl border-2 px-2 py-2 text-sm font-semibold transition disabled:opacity-60", on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-muted/40 hover:border-ring")}
             >
@@ -426,7 +438,7 @@ function PollCard({ p, isOrg, onVote, onUpdate }: {
           }).filter(Boolean).join(" · ")}
         </p>
       )}
-      {isOrg && (
+      {isOrg && !finalized && (
         <div className="mt-3 flex flex-wrap items-center gap-3 border-t pt-3 text-sm">
           <label className="flex items-center gap-2">
             <span className="text-muted-foreground">Deadline</span>

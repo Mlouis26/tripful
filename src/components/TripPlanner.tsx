@@ -54,7 +54,7 @@ export type GroupHooks = {
   onEdit: (a: Activity) => (() => void) | undefined; onRemove: (a: Activity) => (() => void) | undefined;
 };
 
-export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group, groupActivities, invited, onInvited, saveTripId }: {
+export function TripPlanner({ initial, onReset, vote, readOnly, resultsClosed, onChange, group, groupActivities, invited, onInvited, saveTripId }: {
   /** Saves the trip and returns its id; used to tie a new group to this trip. */
   saveTripId?: (() => Promise<string | null>) | undefined;
   initial: TripState; onReset?: () => void; vote?: VoteHooks; group?: GroupHooks; groupActivities?: Activity[];
@@ -62,12 +62,14 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
   invited?: boolean | undefined; onInvited?: (() => void) | undefined;
   /** Guests in a group see the plan but can't change it. */
   readOnly?: boolean;
+  /** Finalized results keep the plan visible but lock every plan edit. */
+  resultsClosed?: boolean | undefined;
   onChange?: (s: TripState) => void;
 }) {
   const [state, setRaw] = useState<TripState>(initial);
   const setState: typeof setRaw = (v) => {
-    if (readOnly) {
-      toast.message("Only the organizer can change the plan.");
+    if (readOnly || resultsClosed) {
+      toast.message(resultsClosed ? "Results are locked. Reopen voting to change the plan." : "Only the organizer can change the plan.");
       return;
     }
     setRaw(v);
@@ -242,11 +244,11 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
   const added = (a: Activity) => a.source === "user" || a.source === "group";
   const aiActs = suggestions.activities.filter((a) => !added(a));
   const addedActs = suggestions.activities.filter(added);
-  const canAddOwn = !!group || !readOnly;
+  const canAddOwn = !!group ? !resultsClosed : !readOnly;
   const renderCard = (a: Activity) => {
     const own = a.source === "user" && !readOnly;
     return (
-      <DraggableActivity key={a.id} id={a.id} enabled={!tapOnly}>
+      <DraggableActivity key={a.id} id={a.id} enabled={!tapOnly && !resultsClosed}>
         <ActivityCard
           a={a}
           grab={!tapOnly}
@@ -326,7 +328,7 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
         voteButton={vote ? (s) => <VoteButton vote={vote} kind="stay" refId={s.id} label={s.name} /> : undefined}
       />
 
-      <ItineraryDnd enabled={!tapOnly} itinerary={itinerary} activities={suggestions.activities} blocked={blocked} onChange={setItinerary}>
+      <ItineraryDnd enabled={!tapOnly && !resultsClosed} itinerary={itinerary} activities={suggestions.activities} blocked={blocked} onChange={setItinerary}>
         <section id="activities" tabIndex={-1} className="mx-auto mt-10 max-w-5xl scroll-mt-4 px-4 outline-hidden">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
@@ -424,9 +426,9 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
       <section className="mx-auto mt-10 max-w-5xl px-4">
         <h2 className="text-2xl font-extrabold">Other estimates</h2>
         <div className="mt-4 grid gap-3 rounded-2xl bg-card p-4 shadow-card sm:grid-cols-3">
-          <MoneyField label="Food / person / day" value={state.extras.foodPerPersonPerDay} onChange={(v) => setExtra("foodPerPersonPerDay", v)} />
-          <MoneyField label="Drinks / person / day" value={state.extras.drinksPerPersonPerDay} onChange={(v) => setExtra("drinksPerPersonPerDay", v)} />
-          <MoneyField label="Transport / person (total)" value={state.extras.transportPerPerson} onChange={(v) => setExtra("transportPerPerson", v)} />
+          <MoneyField label="Food / person / day" value={state.extras.foodPerPersonPerDay} onChange={(v) => setExtra("foodPerPersonPerDay", v)} disabled={resultsClosed} />
+          <MoneyField label="Drinks / person / day" value={state.extras.drinksPerPersonPerDay} onChange={(v) => setExtra("drinksPerPersonPerDay", v)} disabled={resultsClosed} />
+          <MoneyField label="Transport / person (total)" value={state.extras.transportPerPerson} onChange={(v) => setExtra("transportPerPerson", v)} disabled={resultsClosed} />
         </div>
         {state.covered != null ? (
           <p className="mt-3 flex items-center gap-2 rounded-2xl bg-card p-4 shadow-card">
@@ -447,7 +449,7 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
                   <span className="text-sm text-muted-foreground">Split their share among the other {Math.max(0, t.people - 1)} guests</span>
                 </span>
             </span>
-            <Switch checked={state.groomFree} onCheckedChange={(v) => setState((s) => ({ ...s, groomFree: v }))} />
+            <Switch checked={state.groomFree} disabled={resultsClosed} onCheckedChange={(v) => setState((s) => ({ ...s, groomFree: v }))} />
           </label>
         )}
       </section>
@@ -496,13 +498,13 @@ export function TripPlanner({ initial, onReset, vote, readOnly, onChange, group,
   );
 }
 
-function MoneyField({ label, value, onChange }: { label: string; value: number; onChange: (v: string) => void }) {
+function MoneyField({ label, value, onChange, disabled }: { label: string; value: number; onChange: (v: string) => void; disabled?: boolean | undefined }) {
   return (
     <label className="block">
       <span className="text-sm font-medium text-muted-foreground">{label}</span>
       <div className="relative mt-1">
         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">$</span>
-        <Input type="number" min={0} inputMode="numeric" className="pl-7" value={value} onChange={(e) => onChange(e.target.value)} />
+        <Input type="number" min={0} inputMode="numeric" className="pl-7" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
       </div>
     </label>
   );

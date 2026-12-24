@@ -19,15 +19,16 @@ export function useGroupActivityHooks(g: GroupView, creds: GroupCreds, refresh: 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<GroupActivityView | null>(null);
   const isOrg = !!g.me?.isOrganizer;
+  const closed = g.status === "finalized";
   const find = (a: Activity) => g.activities.find((x) => groupActivityRef(x.id) === a.id);
-  const canEdit = (a: Activity) => { const row = find(a); return !!row && (isOrg || row.memberId === g.me?.id) ? row : null; };
+  const canEdit = (a: Activity) => { if (closed) return null; const row = find(a); return !!row && (isOrg || row.memberId === g.me?.id) ? row : null; };
 
   return {
-    onAdd: () => { setEditing(null); setOpen(true); },
+    onAdd: () => { if (!closed) { setEditing(null); setOpen(true); } },
     mine: (a) => !!g.me && find(a)?.memberId === g.me.id,
     settings: isOrg ? (
       <label className="flex min-h-11 items-center gap-2 text-sm">
-        <Switch checked={g.autoVoteActivities} onCheckedChange={(v) => auto({ data: { ...creds, on: v } }).then(refresh, () => toast.error("Couldn't save."))} />
+        <Switch checked={g.autoVoteActivities} disabled={closed} onCheckedChange={(v) => auto({ data: { ...creds, on: v } }).then(refresh, () => toast.error("Couldn't save."))} />
         <span className="text-muted-foreground">Put new ideas in the Vote tab automatically</span>
       </label>
     ) : null,
@@ -36,7 +37,7 @@ export function useGroupActivityHooks(g: GroupView, creds: GroupCreds, refresh: 
       const row = canEdit(a);
       return row ? () => void del({ data: { ...creds, activityId: row.id } }).then(() => { toast.success("Removed"); refresh(); }, (e) => toast.error(e instanceof Error ? e.message : "Couldn't remove.")) : undefined;
     },
-    dialog: open ? (
+    dialog: open && !closed ? (
       <ActivityFormDialog
         key={editing?.id ?? "new"}
         open={open}

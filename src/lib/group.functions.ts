@@ -4,24 +4,20 @@ import type { TripState } from "./trip";
 import { hashToken as hash, newToken } from "./group-token";
 import { cleanName, headcount, MAX_GUESTS, nameKey } from "./guests";
 import { canGoFree, canRecordPaymentFor, HONOREE_ERROR, OWN_PAYMENT_ERROR, type PaymentMethod, type PaymentRow, type PaymentSettings } from "./payments";
-import { inviteView, type Choice, type GroupActivityView, type GroupLoad, type GroupView, type MemberView, type PollKind, type PollView } from "./group";
+import { inviteView, type Choice, type GroupActivityView, type GroupLoad, type GroupStatus, type GroupView, type MemberView, type PollKind, type PollView } from "./group";
+import { groupCredentials, type GroupCredentials } from "./group-credentials";
+import { groupAdmin as admin, verifyGroup as verify } from "./group-auth.server";
 
 // No accounts: each guest gets a random token kept in their browser; only its hash is stored.
 // All tables are server-only; every write checks the token here.
-async function admin() {
-  return (await import("@/integrations/supabase/client.server")).supabaseAdmin;
-}
-const creds = z.object({ groupId: z.string().uuid(), memberId: z.string().uuid(), token: z.string().min(10).max(100) });
-type Creds = z.infer<typeof creds>;
-
-async function verify(c: Creds, organizer = false) {
-  const db = await admin();
-  const { data } = await db.from("group_members").select("id, token_hash, is_organizer").eq("id", c.memberId).eq("group_id", c.groupId).maybeSingle();
-  if (!data || data.token_hash !== (await hash(c.token))) throw new Error("Please rejoin this trip.");
-  if (organizer && !data.is_organizer) throw new Error("Only the organizer can do that.");
-  return db;
-}
+const creds = groupCredentials;
+type Creds = GroupCredentials;
 const name = z.string().trim().min(1).max(40);
+
+async function assertVotingOpen(db: Awaited<ReturnType<typeof admin>>, groupId: string) {
+  const { data: g } = await db.from("trip_groups").select("status").eq("id", groupId).maybeSingle();
+  if (g?.status === "finalized") throw new Error("Voting is closed. Reopen the results first.");
+}
 
 async function addMember(groupId: string, n: string, isOrganizer: boolean) {
   const db = await admin();
@@ -83,7 +79,7 @@ export const getGroup = createServerFn({ method: "POST" })
   .validator((d) => z.object({ groupId: z.string().uuid(), memberId: z.string().uuid().optional(), token: z.string().max(100).optional() }).parse(d))
   .handler(async ({ data }): Promise<GroupLoad | null> => {
     const db = await admin();
-    const { data: g } = await db.from("trip_groups").select("id, trip, payment_settings, auto_vote_activities, owner_user_id, plan_ready").eq("id", data.groupId).maybeSingle();
+    const { data: g } = await db.from("trip_groups").select("id, trip, payment_settings, auto_vote_activities, owner_user_id, plan_ready, status").eq("id", data.groupId).maybeSingle();
     if (!g) return null;
     const [{ data: ms }, { data: gl }] = await Promise.all([
       db.from("group_members").select("id, name, is_organizer, token_hash, origin").eq("group_id", g.id).order("joined_at"),
@@ -120,7 +116,7 @@ export const getGroup = createServerFn({ method: "POST" })
       const counts = { yes: 0, maybe: 0, no: 0 };
       mine.forEach((v) => counts[v.choice as Choice]++);
       return {
-        id: p.id, kind: p.kind as PollKind, refId: p.ref_id, label: p.label, deadline: p.deadline, anonymous: p.anonymous, locked: p.locked,
+        id: p.id, kind: p.kind as PollKind, refId: p.ref_id, label: p.label, deadline: p.deadline, anonymous: p.anonymous, locked: p.locked, notPicked: p.not_picked,
         counts,
         voters: p.anonymous ? [] : mine.map((v) => ({ name: members.find((m) => m.id === v.member_id)?.name ?? "Guest", choice: v.choice as Choice })),
         myChoice: (mine.find((v) => v.member_id === meId)?.choice as Choice | undefined) ?? null,
@@ -138,6 +134,8 @@ export const getGroup = createServerFn({ method: "POST" })
       ? { ...bare, input: { ...stored.input, people: headcount(guests) }, covered: guests.filter((x) => x.covered).length }
       : bare;
     const group: GroupView = {
+      status: g.status as GroupStatus,
+      ...(meRow?.is_organizer ? { reviewSource: stored } : {}),
       planReady: g.plan_ready, hasOwner: !!g.owner_user_id,
       openNames,
       id: g.id, trip, me: members.find((m) => m.id === meId) ?? null, members, polls,
@@ -158,6 +156,7 @@ export const addPoll = createServerFn({ method: "POST" })
   .validator((d) => creds.extend({ kind: z.enum(["stay", "flight", "activity"]), refId: z.string().min(1).max(200), label: z.string().min(1).max(200) }).parse(d))
   .handler(async ({ data }) => {
     const db = await verify(data, true);
+    await assertVotingOpen(db, data.groupId);
     const { error } = await db.from("poll_items").upsert({ group_id: data.groupId, kind: data.kind, ref_id: data.refId, label: data.label }, { onConflict: "group_id,kind,ref_id", ignoreDuplicates: true });
     if (error) throw new Error("Couldn't add to the vote.");
     return { ok: true };
@@ -175,6 +174,7 @@ export const updatePoll = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const db = await verify(data, true);
+    await assertVotingOpen(db, data.groupId);
     const q = db.from("poll_items");
     if (data.remove) {
       await q.delete().eq("id", data.pollId).eq("group_id", data.groupId);
@@ -193,12 +193,8 @@ export const castVote = createServerFn({ method: "POST" })
   .validator((d) => creds.extend({ pollId: z.string().uuid(), choice: z.enum(["yes", "maybe", "no"]) }).parse(d))
   .handler(async ({ data }) => {
     const db = await verify(data);
-    const { data: p } = await db.from("poll_items").select("deadline, locked").eq("id", data.pollId).eq("group_id", data.groupId).maybeSingle();
-    if (!p) throw new Error("Poll not found.");
-    if (p.locked) throw new Error("This pick is already locked in.");
-    if (p.deadline && Date.parse(p.deadline) <= Date.now()) throw new Error("Voting has closed.");
-    const { error } = await db.from("poll_votes").upsert({ poll_item_id: data.pollId, member_id: data.memberId, choice: data.choice, updated_at: new Date().toISOString() });
-    if (error) throw new Error("Couldn't save your vote.");
+    const { error } = await db.rpc("cast_group_vote", { p_group_id: data.groupId, p_poll_id: data.pollId, p_member_id: data.memberId, p_choice: data.choice });
+    if (error) throw new Error(error.message || "Couldn't save your vote.");
     return { ok: true };
   });
 
@@ -221,16 +217,8 @@ export const likeActivity = createServerFn({ method: "POST" })
       label = typeof a?.name === "string" && a.name.trim() ? a.name.slice(0, 200) : null;
     }
     if (!label) throw new Error("That activity is no longer on the trip.");
-    const where = { group_id: data.groupId, kind: "activity", ref_id: data.refId };
-    if (data.on) await db.from("poll_items").upsert({ ...where, label }, { onConflict: "group_id,kind,ref_id", ignoreDuplicates: true });
-    const { data: p } = await db.from("poll_items").select("id, deadline, locked").match(where).maybeSingle();
-    if (!p) return { ok: true };
-    if (p.locked) throw new Error("This pick is already locked in.");
-    if (p.deadline && Date.parse(p.deadline) <= Date.now()) throw new Error("Voting has closed.");
-    const { error } = data.on
-      ? await db.from("poll_votes").upsert({ poll_item_id: p.id, member_id: data.memberId, choice: "yes", updated_at: new Date().toISOString() })
-      : await db.from("poll_votes").delete().eq("poll_item_id", p.id).eq("member_id", data.memberId);
-    if (error) throw new Error("Couldn't save your vote.");
+    const { error } = await db.rpc("set_activity_vote", { p_group_id: data.groupId, p_member_id: data.memberId, p_ref_id: data.refId, p_label: label, p_on: data.on });
+    if (error) throw new Error(error.message || "Couldn't save your vote.");
     return { ok: true };
   });
 
@@ -241,8 +229,10 @@ export const updateGroupTrip = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     if (JSON.stringify(data.trip).length > 200000) throw new Error("Trip is too large.");
     const db = await verify(data, true);
-    const { error } = await db.from("trip_groups").update({ trip: data.trip as never }).eq("id", data.groupId);
+    await assertVotingOpen(db, data.groupId);
+    const { data: saved, error } = await db.from("trip_groups").update({ trip: data.trip as never }).eq("id", data.groupId).neq("status", "finalized").select("id").maybeSingle();
     if (error) throw new Error("Couldn't save the trip.");
+    if (!saved) throw new Error("Voting is closed. Reopen the results first.");
     return { ok: true };
   });
 
@@ -332,6 +322,7 @@ export const addGroupActivity = createServerFn({ method: "POST" })
   .validator((d) => creds.merge(activityFields).parse(d))
   .handler(async ({ data }) => {
     const db = await verify(data);
+    await assertVotingOpen(db, data.groupId);
     const { count } = await db.from("group_activities").select("id", { count: "exact", head: true }).eq("group_id", data.groupId);
     if ((count ?? 0) >= 100) throw new Error("This trip already has lots of suggestions.");
     const { data: row, error } = await db.from("group_activities").insert({
@@ -350,6 +341,7 @@ export const updateGroupActivity = createServerFn({ method: "POST" })
   .validator((d) => creds.merge(activityFields).extend({ activityId: z.string().uuid() }).parse(d))
   .handler(async ({ data }) => {
     const db = await verify(data);
+    await assertVotingOpen(db, data.groupId);
     await canEditActivity(db, data, data.activityId);
     const { error } = await db.from("group_activities").update({
       name: data.name, category: data.category, cost_per_person: data.costPerPerson, link: data.link, notes: data.notes, duration_hours: data.durationHours, updated_at: new Date().toISOString(),
@@ -363,6 +355,7 @@ export const deleteGroupActivity = createServerFn({ method: "POST" })
   .validator((d) => creds.extend({ activityId: z.string().uuid() }).parse(d))
   .handler(async ({ data }) => {
     const db = await verify(data);
+    await assertVotingOpen(db, data.groupId);
     await canEditActivity(db, data, data.activityId);
     await db.from("poll_items").delete().eq("group_id", data.groupId).eq("kind", "activity").eq("ref_id", `u:${data.activityId}`);
     await db.from("group_activities").delete().eq("id", data.activityId);
@@ -373,6 +366,7 @@ export const setAutoVoteActivities = createServerFn({ method: "POST" })
   .validator((d) => creds.extend({ on: z.boolean() }).parse(d))
   .handler(async ({ data }) => {
     const db = await verify(data, true);
+    await assertVotingOpen(db, data.groupId);
     await db.from("trip_groups").update({ auto_vote_activities: data.on }).eq("id", data.groupId);
     return { ok: true };
   });
