@@ -14,6 +14,55 @@ export type Database = {
   }
   public: {
     Tables: {
+      booking_items: {
+        Row: {
+          book_by: string | null
+          booked_by_member_id: string | null
+          group_id: string
+          kind: string
+          price_per_person: number | null
+          ref_id: string
+          status: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          book_by?: string | null
+          booked_by_member_id?: string | null
+          group_id: string
+          kind: string
+          price_per_person?: number | null
+          ref_id: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          book_by?: string | null
+          booked_by_member_id?: string | null
+          group_id?: string
+          kind?: string
+          price_per_person?: number | null
+          ref_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "booking_items_booked_by_member_id_fkey"
+            columns: ["booked_by_member_id"]
+            isOneToOne: false
+            referencedRelation: "group_members"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "booking_items_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "trip_groups"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       group_activities: {
         Row: {
           category: string
@@ -510,6 +559,19 @@ export type Database = {
       reopen_group_results: {
         Args: { p_group_id: string; p_status?: string }
         Returns: Json
+      }
+      save_group_booking: {
+        Args: {
+          p_actor_id: string
+          p_assignee_id: string
+          p_book_by: string
+          p_group_id: string
+          p_kind: string
+          p_price: number
+          p_ref_id: string
+          p_status: string
+        }
+        Returns: undefined
       }
       set_activity_vote: {
         Args: {

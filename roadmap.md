@@ -1,5 +1,10 @@
 # Roadmap
 
+## Booking checklist
+- [x] Private booking storage and permission-checked saves.
+- [x] Checklist, price projection and cost-change notice.
+- [x] Phone/member browser checks and final typecheck; 223 tests passing.
+
 ## Next
 - [ ] Enable phone sign-in with an SMS provider in More → Users → Settings → Phone (user provider credentials)
 - [ ] Supply the public Turnstile site key, then enable Turnstile with its secret key in More → Users → Settings → Advanced → CAPTCHA; publish before live testing

@@ -28,8 +28,8 @@ function StatusBadge({ s }: { s: Status }) {
   return <span className={cn("inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold", badge[s])}>{s}</span>;
 }
 
-export function PaymentsPanel({ g, creds, trip, refresh, copy }: {
-  g: GroupView; creds: GroupCreds; trip: TripState; refresh: () => void; copy: (text: string, msg: string) => void;
+export function PaymentsPanel({ g, creds, trip, refresh, copy, bookingIncrease = 0 }: {
+  bookingIncrease?: number; g: GroupView; creds: GroupCreds; trip: TripState; refresh: () => void; copy: (text: string, msg: string) => void;
 }) {
   const isOrg = !!g.me?.isOrganizer;
   const s = g.paymentSettings;
@@ -49,7 +49,7 @@ export function PaymentsPanel({ g, creds, trip, refresh, copy }: {
   return (
     <div className="mt-4 space-y-4">
       <p className="text-sm text-muted-foreground">
-        Tripful doesn't process payments — it tracks them. All amounts are estimates from the cost calculator.
+        Tripful doesn't process payments — it tracks them. Amounts use the cost calculator, with booked prices replacing estimates when entered.
       </p>
       <section className="rounded-3xl bg-card p-5 shadow-card">
         <div className="flex flex-wrap items-end justify-between gap-2">
@@ -62,10 +62,10 @@ export function PaymentsPanel({ g, creds, trip, refresh, copy }: {
         <Progress value={pct} className="mt-3 h-3" aria-label="Total collected vs total trip cost" />
       </section>
 
-      {isOrg && changedCount > 0 && (
+      {isOrg && (changedCount > 0 || bookingIncrease > 0) && (
         <div role="alert" className="flex gap-2 rounded-2xl border-2 border-destructive/40 bg-destructive/10 p-4 text-sm">
           <AlertTriangle className="size-5 shrink-0 text-destructive" />
-          <p><strong>Costs changed since payments were recorded.</strong> {changedCount} {changedCount === 1 ? "person's share has" : "people's shares have"} been recalculated — balances below are up to date.</p>
+          <div>{bookingIncrease > 0 && <p><strong>Costs changed.</strong> Booked prices are {money(bookingIncrease)} per person above the estimate — balances below are up to date.</p>}{changedCount > 0 && <p><strong>Costs changed since payments were recorded.</strong> {changedCount} {changedCount === 1 ? "person's share has" : "people's shares have"} been recalculated — balances below are up to date.</p>}</div>
         </div>
       )}
 

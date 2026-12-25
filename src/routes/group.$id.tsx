@@ -11,6 +11,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TripPlanner, type VoteHooks } from "@/components/TripPlanner";
 import { cn } from "@/lib/utils";
 import { addPoll, castVote, getGroup, likeActivity, joinGroup, updateGroupTrip, updatePoll } from "@/lib/group.functions";
+import { BookingChecklist } from "@/components/BookingChecklist";
+import { applyBookings, bookingRows, bookingSummary } from "@/lib/bookings";
 import { PaymentsPanel } from "@/components/PaymentsPanel";
 import { useGroupActivityHooks } from "@/components/GroupActivities";
 import { loadCreds, saveCreds, type GroupCreds } from "@/lib/group-store";
@@ -253,6 +255,9 @@ function GroupBoard({ g, creds, refresh, reviewRequested = false }: { g: GroupVi
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const groupActs = useMemo(() => g.activities.map(toActivity), [actSig]);
   const groupHooks = useGroupActivityHooks(g, creds, refresh);
+  const bookings = bookingRows(g.polls, g.bookings ?? [], g.members.find((m) => m.isOrganizer)?.id ?? null);
+  const currentPlan = finalized ? applyBookings(planned, bookings) : planned;
+  const bookingCosts = bookingSummary(planned, bookings);
   const ranked = rankPolls(g.polls);
   const pending = pendingVoters(g.members, g.polls);
 
@@ -290,6 +295,7 @@ function GroupBoard({ g, creds, refresh, reviewRequested = false }: { g: GroupVi
             <TabsTrigger value="guests" className="rounded-full">Guests ({g.members.length})</TabsTrigger>
             <TabsTrigger value="plan" className="rounded-full">Trip plan</TabsTrigger>
             <TabsTrigger value="pay" className="rounded-full">Payments</TabsTrigger>
+            {finalized && <TabsTrigger value="booking" className="rounded-full">Booking</TabsTrigger>}
           </TabsList>
         </div>
 
@@ -367,13 +373,14 @@ function GroupBoard({ g, creds, refresh, reviewRequested = false }: { g: GroupVi
           <p className="mx-auto max-w-5xl px-4 pt-4 text-sm text-muted-foreground">
             {isOrg ? "Your changes save for the whole group. Tap “Add to vote” on a flight or stay to put it to the group. A thumbs-up on an activity puts it in the vote too." : "The organizer edits the plan. You can thumbs-up activities and add your own here, and vote on everything in the Vote tab."}
           </p>
-          <TripPlanner key={`${lockSig}:${g.status}:${g.trip.input.people}:${g.trip.covered ?? ""}`} initial={planned} vote={hooks} readOnly={!isOrg || finalized} resultsClosed={finalized} onChange={onPlanChange} group={groupHooks} groupActivities={groupActs} />
+          <TripPlanner key={`${lockSig}:${g.status}:${g.trip.input.people}:${g.trip.covered ?? ""}:${JSON.stringify(g.bookings ?? [])}`} initial={currentPlan} vote={hooks} readOnly={!isOrg || finalized} resultsClosed={finalized} onChange={onPlanChange} group={groupHooks} groupActivities={finalized ? currentPlan.suggestions.activities.filter((a) => a.source === "group") : groupActs} />
           {groupHooks.dialog}
         </TabsContent>
 
         <TabsContent value="pay" className="mx-auto max-w-5xl px-4 pb-16">
-          <PaymentsPanel g={g} creds={creds} trip={planned} refresh={refresh} copy={copy} />
+          <PaymentsPanel g={g} creds={creds} trip={currentPlan} refresh={refresh} copy={copy} bookingIncrease={finalized && bookingCosts.higher ? bookingCosts.difference : 0} />
         </TabsContent>
+        {finalized && <TabsContent value="booking" className="mx-auto max-w-5xl px-4 pb-16"><BookingChecklist g={g} creds={creds} trip={planned} rows={bookings} /></TabsContent>}
       </Tabs>
       {isOrg && <LockResultsReview g={g} creds={creds} refresh={refresh} open={reviewOpen} onOpenChange={setReviewOpen} />}
     </main>

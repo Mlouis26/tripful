@@ -1,3 +1,4 @@
+import type { BookingItem } from "./bookings";
 // Group voting: pure helpers shared by the group page and tests.
 import { guessLinkType, OVERLOAD_HOURS, placeActivity, plannedActivityIds, setPlanSlots, slotHours, slotKey, slots, tripDays, userStays, type TripState } from "./trip";
 import type { PaymentRow, PaymentSettings } from "./payments";
@@ -51,6 +52,7 @@ export type GroupStatus = "draft" | "voting" | "finalized";
 export type GroupView = {
   id: string; trip: TripState; me: MemberView | null; members: MemberView[]; polls: PollView[];
   status: GroupStatus;
+  bookings?: BookingItem[] | undefined;
   /** Raw group plan used as the stale-review revision; present for the organizer only. */
   reviewSource?: TripState | undefined;
   paymentSettings: PaymentSettings;

@@ -113,6 +113,13 @@
       "when": 1798142702020,
       "tag": "0015_group_vote_guards",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798234040459,
+      "tag": "0016_booking_checklist",
+      "breakpoints": true
     }
   ]
 }
