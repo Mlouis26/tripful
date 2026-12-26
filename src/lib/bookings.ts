@@ -9,6 +9,8 @@ export type BookingItem = {
   bookedByMemberId: string | null; bookBy: string | null; pricePerPerson: number | null;
   /** True once the organizer has saved this price. Only approved prices change anyone's share. */
   priceApproved: boolean;
+  /** When this row last changed; shown as "Last updated" on the final plan. */
+  updatedAt?: string | undefined;
 };
 export type BookingRow = BookingItem & { label: string; needsReview: boolean };
 type PickPoll = Pick<PollView, "kind" | "refId" | "label" | "locked" | "notPicked">;

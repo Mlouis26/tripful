@@ -158,6 +158,7 @@ export function ItineraryBoard({
   readOnly = false,
   tapOnly = false,
   onEditPlan,
+  badge,
 }: {
   state: TripState;
   onChange?: (it: Itinerary) => void;
@@ -166,6 +167,8 @@ export function ItineraryBoard({
   tapOnly?: boolean;
   /** Shown as "Edit plan" on set-plan cards; leave out for read-only viewers. */
   onEditPlan?: ((p: SetPlan) => void) | undefined;
+  /** Read-only views only: a short status shown on an activity, such as "Booked". */
+  badge?: ((activityId: string) => string | undefined) | undefined;
 }) {
   const days = tripDays(state.input);
   const [tab, setTab] = useState(0);
@@ -174,7 +177,7 @@ export function ItineraryBoard({
   const blocked = setPlanSlots(state.input);
   return (
     <div>
-      <div className="flex gap-2 overflow-x-auto pb-2 md:hidden" role="tablist" aria-label="Trip days">
+      <div className="flex gap-2 overflow-x-auto pb-2 md:hidden print:hidden" role="tablist" aria-label="Trip days">
         {days.map((d, i) => (
           <button
             key={d}
@@ -187,9 +190,9 @@ export function ItineraryBoard({
           </button>
         ))}
       </div>
-      <div className="flex gap-3 overflow-x-auto pb-2">
+      <div className="flex gap-3 overflow-x-auto pb-2 print:block print:space-y-3 print:overflow-visible">
         {days.map((d, i) => (
-          <div key={d} className={cn("w-full shrink-0 rounded-2xl bg-card p-3 shadow-card md:w-64", tab === i ? "block" : "hidden md:block")}>
+          <div key={d} className={cn("w-full shrink-0 rounded-2xl bg-card p-3 shadow-card md:w-64 print:block print:w-full print:break-inside-avoid print:shadow-none", tab === i ? "block" : "hidden md:block")}>
             <h3 className="font-bold">Day {i + 1} <span className="font-normal text-muted-foreground">· {dayLabel(d)}</span></h3>
             <div className="mt-2 space-y-2">
               {slots.map((s) => {
@@ -198,7 +201,7 @@ export function ItineraryBoard({
                 const h = slotHours(ids, acts);
                 const plans = blocked[key];
                 if (plans) {
-                  const body = { label: s.label, plans, ids, acts, onEditPlan: readOnly ? undefined : onEditPlan };
+                  const body = { label: s.label, plans, ids, acts, badge, onEditPlan: readOnly ? undefined : onEditPlan };
                   if (readOnly || !onChange) return <LockedSlot key={key} {...body} />;
                   return tapOnly
                     ? <LockedSlot key={key} {...body}>{ids.map((id) => <TapItem key={id} a={acts.find((a) => a.id === id)!} state={state} onChange={onChange} />)}</LockedSlot>
@@ -206,7 +209,7 @@ export function ItineraryBoard({
                 }
                 return readOnly ? (
                   <SlotShell key={key} label={s.label} hours={h}>
-                    {ids.map((id) => <ItemBody key={id} a={acts.find((a) => a.id === id)!} />)}
+                    {ids.map((id) => <ItemBody key={id} a={acts.find((a) => a.id === id)!} badge={badge?.(id)} />)}
                   </SlotShell>
                 ) : tapOnly ? (
                   <SlotShell key={key} label={s.label} hours={h}>
@@ -261,10 +264,11 @@ function SetPlanCard({ plan, first, onEdit }: { plan: SetPlan; first: boolean; o
 type LockedProps = {
   label: string; plans: { plan: SetPlan; first: boolean }[]; ids: string[]; acts: Activity[];
   onEditPlan?: ((p: SetPlan) => void) | undefined;
+  badge?: ((activityId: string) => string | undefined) | undefined;
 };
 
 /** A slot covered by a set plan: shows the plan, takes no new activities. */
-function LockedSlot({ label, plans, ids, acts, onEditPlan, dropRef, over, children }: LockedProps & { dropRef?: (el: HTMLElement | null) => void; over?: boolean; children?: React.ReactNode }) {
+function LockedSlot({ label, plans, ids, acts, onEditPlan, badge, dropRef, over, children }: LockedProps & { dropRef?: (el: HTMLElement | null) => void; over?: boolean; children?: React.ReactNode }) {
   return (
     <div ref={dropRef} className={cn("min-h-16 rounded-xl border-2 p-2 transition", over ? "border-destructive bg-destructive/10" : "border-primary/40 bg-secondary/40")}>
       <div className="mb-1 flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -278,7 +282,7 @@ function LockedSlot({ label, plans, ids, acts, onEditPlan, dropRef, over, childr
             <AlertTriangle className="size-3.5 shrink-0" />Overlaps the set plan. Move or remove:
           </p>
         )}
-        {children ?? ids.map((id) => <div key={id} className="rounded-lg bg-muted/60 p-1.5"><ItemBody a={acts.find((a) => a.id === id)!} /></div>)}
+        {children ?? ids.map((id) => <div key={id} className="rounded-lg bg-muted/60 p-1.5"><ItemBody a={acts.find((a) => a.id === id)!} badge={badge?.(id)} /></div>)}
       </div>
     </div>
   );
@@ -296,10 +300,11 @@ function DroppableLockedSlot({ slot, state, onChange, ...body }: LockedProps & {
   );
 }
 
-function ItemBody({ a }: { a: Activity }) {
+function ItemBody({ a, badge }: { a: Activity; badge?: string | undefined }) {
   return (
     <div className="min-w-0 flex-1">
       <p className="truncate text-sm font-semibold">{a.name}</p>
+      {badge && <p className={cn("mb-0.5 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold", badge === "Booked" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>{badge}</p>}
       <p className="text-xs text-muted-foreground">~{usd(a.costPerPerson)}/pp{a.durationHours ? ` · ${hrs(a.durationHours)}` : ""}</p>
     </div>
   );

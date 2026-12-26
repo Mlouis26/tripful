@@ -147,3 +147,9 @@
   background-clip: text;
   color: transparent;
 }
+
+/* Final plan "Save as PDF": only while that tab is on screen, print one clean column without navigation or buttons. */
+@media print {
+  body:has([data-final-plan]) :is(nav[aria-label="Account"], button, [role="tablist"], [data-sonner-toaster]) { display: none !important; }
+  body:has([data-final-plan]) [data-final-plan] { max-width: none; }
+}

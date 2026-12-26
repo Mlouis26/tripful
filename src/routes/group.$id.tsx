@@ -12,6 +12,7 @@ import { TripPlanner, type VoteHooks } from "@/components/TripPlanner";
 import { cn } from "@/lib/utils";
 import { addPoll, castVote, getGroup, likeActivity, joinGroup, updateGroupTrip, updatePoll } from "@/lib/group.functions";
 import { BookingChecklist } from "@/components/BookingChecklist";
+import { FinalPlan } from "@/components/FinalPlan";
 import { applyBookings, bookingRows, bookingSummary } from "@/lib/bookings";
 import { PaymentsPanel } from "@/components/PaymentsPanel";
 import { useGroupActivityHooks } from "@/components/GroupActivities";
@@ -213,6 +214,9 @@ function GroupBoard({ g, creds, refresh, reviewRequested = false }: { g: GroupVi
   const isOrg = me.isOrganizer;
   const finalized = g.status === "finalized";
   const [reviewOpen, setReviewOpen] = useState(reviewRequested);
+  // Finalized trips open on the Final plan; the tab disappears again if voting is reopened.
+  const [tab, setTab] = useState(finalized ? "final" : "vote");
+  useEffect(() => { setTab((t) => (finalized ? "final" : t === "final" || t === "booking" ? "vote" : t)); }, [finalized]);
   useEffect(() => { if (reviewRequested) setReviewOpen(true); }, [reviewRequested]);
   const add = useServerFn(addPoll);
   const upd = useServerFn(updatePoll);
@@ -272,8 +276,8 @@ function GroupBoard({ g, creds, refresh, reviewRequested = false }: { g: GroupVi
 
   return (
     <main className="min-h-screen">
-      <Tabs defaultValue="vote">
-        <div className="mx-auto max-w-5xl px-4 pt-6">
+      <Tabs value={tab} onValueChange={setTab}>
+        <div className={cn("mx-auto max-w-5xl px-4 pt-6", tab === "final" && "print:hidden")}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-sm font-semibold uppercase tracking-widest text-primary">Voting · {tripTypeLabel(g.trip.input.tripType)}</p>
@@ -290,6 +294,7 @@ function GroupBoard({ g, creds, refresh, reviewRequested = false }: { g: GroupVi
           </div>
           {finalized && <div role="status" className="mt-4 flex items-center gap-2 rounded-2xl bg-secondary p-3 text-sm font-semibold"><Lock className="size-4 text-primary" />Voting closed. This is the final plan.</div>}
           <TabsList className="mt-4 w-full justify-start overflow-x-auto rounded-full sm:w-auto">
+            {finalized && <TabsTrigger value="final" className="rounded-full">Final plan</TabsTrigger>}
             <TabsTrigger value="vote" className="rounded-full">Vote</TabsTrigger>
             <TabsTrigger value="top" className="rounded-full">Top picks</TabsTrigger>
             <TabsTrigger value="guests" className="rounded-full">Guests ({g.members.length})</TabsTrigger>
@@ -298,6 +303,8 @@ function GroupBoard({ g, creds, refresh, reviewRequested = false }: { g: GroupVi
             {finalized && <TabsTrigger value="booking" className="rounded-full">Booking</TabsTrigger>}
           </TabsList>
         </div>
+
+        {finalized && <TabsContent value="final"><FinalPlan g={g} trip={currentPlan} rows={bookings} url={url} copy={copy} /></TabsContent>}
 
         <TabsContent value="vote" className="mx-auto max-w-5xl px-4 pb-16">
           {g.polls.length === 0 ? (
