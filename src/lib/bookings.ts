@@ -7,6 +7,8 @@ import { calcTotals, userStays, type TripState } from "./trip";
 export type BookingItem = {
   kind: "stay" | "activity"; refId: string; status: "not_booked" | "booked";
   bookedByMemberId: string | null; bookBy: string | null; pricePerPerson: number | null;
+  /** True once the organizer has saved this price. Only approved prices change anyone's share. */
+  priceApproved: boolean;
 };
 export type BookingRow = BookingItem & { label: string; needsReview: boolean };
 type PickPoll = Pick<PollView, "kind" | "refId" | "label" | "locked" | "notPicked">;
@@ -36,7 +38,7 @@ export function bookingRows(polls: PickPoll[], items: BookingItem[], organizerId
     return {
       kind: p.kind as BookingItem["kind"], refId: p.refId, label: p.label, needsReview: false,
       status: saved?.status ?? "not_booked", bookedByMemberId: saved?.bookedByMemberId ?? organizerId,
-      bookBy: saved?.bookBy ?? null, pricePerPerson: saved?.pricePerPerson ?? null,
+      bookBy: saved?.bookBy ?? null, pricePerPerson: saved?.pricePerPerson ?? null, priceApproved: saved?.priceApproved ?? false,
     };
   });
   for (const item of items) {
@@ -47,10 +49,12 @@ export function bookingRows(polls: PickPoll[], items: BookingItem[], organizerId
   return rows;
 }
 export const needsBookingPrice = (row: BookingRow) => !row.needsReview && row.status === "booked" && row.pricePerPerson == null;
+/** A price typed by the assigned member that the organizer has not approved yet; the estimate still applies. */
+export const awaitingPriceApproval = (row: BookingRow) => !row.needsReview && row.status === "booked" && row.pricePerPerson != null && !row.priceApproved;
 
 /** Overlay only. Never mutate the estimate snapshot or save these derived prices into it. */
 export function applyBookings(trip: TripState, rows: BookingRow[]): TripState {
-  const active = rows.filter((r) => !r.needsReview && r.status === "booked" && r.pricePerPerson != null);
+  const active = rows.filter((r) => !r.needsReview && r.status === "booked" && r.pricePerPerson != null && r.priceApproved);
   const people = Math.max(1, Math.floor(trip.input.people || 1));
   return { ...trip, suggestions: {
     ...trip.suggestions,

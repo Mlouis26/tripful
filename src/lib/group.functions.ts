@@ -101,7 +101,7 @@ export const getGroup = createServerFn({ method: "POST" })
       db.from("poll_items").select("*").eq("group_id", g.id).order("created_at"),
       db.from("payments").select("*").eq("group_id", g.id).order("received_at"),
       db.from("group_activities").select("*").eq("group_id", g.id).order("created_at"),
-      db.from("booking_items").select("kind, ref_id, status, booked_by_member_id, book_by, price_per_person").eq("group_id", g.id).order("ref_id"),
+      db.from("booking_items").select("kind, ref_id, status, booked_by_member_id, book_by, price_per_person, price_approved").eq("group_id", g.id).order("ref_id"),
     ]);
     if (bookingError) throw new Error("Couldn't load bookings.");
     const pollIds = (ps ?? []).map((p) => p.id);
@@ -137,7 +137,7 @@ export const getGroup = createServerFn({ method: "POST" })
       : bare;
     const group: GroupView = {
       status: g.status as GroupStatus,
-      bookings: (bookings ?? []).map((b) => ({ kind: b.kind as "stay" | "activity", refId: b.ref_id, status: b.status as "not_booked" | "booked", bookedByMemberId: b.booked_by_member_id, bookBy: b.book_by, pricePerPerson: b.price_per_person == null ? null : Number(b.price_per_person) })),
+      bookings: (bookings ?? []).map((b) => ({ kind: b.kind as "stay" | "activity", refId: b.ref_id, status: b.status as "not_booked" | "booked", bookedByMemberId: b.booked_by_member_id, bookBy: b.book_by, priceApproved: b.price_approved, pricePerPerson: b.price_per_person == null ? null : Number(b.price_per_person) })),
       ...(meRow?.is_organizer ? { reviewSource: stored } : {}),
       planReady: g.plan_ready, hasOwner: !!g.owner_user_id,
       openNames,

@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
-import { bookingFlights, bookingSaveSchema, bookingSummary, canEditBooking, needsBookingPrice, type BookingRow } from "@/lib/bookings";
+import { awaitingPriceApproval, bookingFlights, bookingSaveSchema, bookingSummary, canEditBooking, needsBookingPrice, type BookingRow } from "@/lib/bookings";
 import { saveGroupBooking } from "@/lib/bookings.functions";
 import type { GroupView } from "@/lib/group";
 import type { GroupCreds } from "@/lib/group-store";
@@ -59,6 +59,20 @@ function BookingCard({ row, g, creds }: { row: BookingRow; g: GroupView; creds: 
   }, onError: (e) => setError(e instanceof Error ? e.message : "Couldn't save this booking.") });
   const editable = canEditBooking(g.me, row, g.status === "finalized");
   const name = g.members.find((m) => m.id === row.bookedByMemberId)?.name ?? "the organizer";
+  const isOrg = !!g.me?.isOrganizer;
+  const pending = awaitingPriceApproval(row);
+  const approve = () => {
+    // Approves exactly what is saved, not unsaved edits in the form.
+    const parsed = bookingSaveSchema.safeParse({ ...creds, kind: row.kind, refId: row.refId, status: row.status, bookedByMemberId: row.bookedByMemberId, bookBy: row.bookBy, pricePerPerson: row.pricePerPerson });
+    if (!parsed.success) { setError("Couldn't approve this price. Save the booking instead."); return; }
+    setError(""); mutation.mutate({ data: parsed.data });
+  };
+  const pendingNote = pending && <div className="mt-3 rounded-2xl border-2 border-primary/40 bg-primary/5 p-3 text-sm">
+    {isOrg
+      ? <><p><strong>{name} entered {usd(row.pricePerPerson ?? 0)} per person.</strong> Check it against the booking. The estimate is used until you approve it.</p>
+        <Button type="button" className="mt-2 min-h-11 rounded-full" disabled={mutation.isPending} onClick={approve}><Check className="size-4" />Approve price</Button></>
+      : <p><strong>Waiting for the organizer to approve {usd(row.pricePerPerson ?? 0)} per person.</strong> The estimate is used until then.</p>}
+  </div>;
   const form = <form className="mt-4 space-y-3" onSubmit={(e) => {
     e.preventDefault();
     const parsed = bookingSaveSchema.safeParse({ ...creds, kind: row.kind, refId: row.refId, status, bookedByMemberId: assignee, bookBy: bookBy || null, pricePerPerson: price.trim() === "" ? null : Number(price) });
@@ -77,7 +91,7 @@ function BookingCard({ row, g, creds }: { row: BookingRow; g: GroupView; creds: 
         </select> : <span className="mt-1 flex h-11 items-center font-normal">{name}</span>}
       </label>
       <label className="min-w-0 text-sm font-semibold">Book by (optional)<Input className="mt-1 h-11 min-w-0 w-full" type="date" value={bookBy} onChange={(e) => { setDirty(true); setBookBy(e.target.value); }} /></label>
-      {status === "booked" && <label className="min-w-0 text-sm font-semibold">Real price per person<Input className="mt-1 h-11" inputMode="decimal" type="number" min="0" max="10000000" step="any" value={price} onChange={(e) => { setDirty(true); setPrice(e.target.value); }} /><span className="mt-1 block text-xs font-normal text-muted-foreground">Before covering anyone else's share. Blank keeps the estimate.</span></label>}
+      {status === "booked" && <label className="min-w-0 text-sm font-semibold">Real price per person<Input className="mt-1 h-11" inputMode="decimal" type="number" min="0" max="10000000" step="any" value={price} onChange={(e) => { setDirty(true); setPrice(e.target.value); }} /><span className="mt-1 block text-xs font-normal text-muted-foreground">Before covering anyone else's share. Blank keeps the estimate.{!isOrg && " The organizer approves it before it changes anyone's share."}</span></label>}
     </fieldset>
     {status === "booked" && !price.trim() && <p className="text-sm font-semibold">Add the price.</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
@@ -87,6 +101,7 @@ function BookingCard({ row, g, creds }: { row: BookingRow; g: GroupView; creds: 
     <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{row.kind === "stay" ? "Stay" : "Activity"}</p>
     <h3 className="mt-1 font-display text-lg font-bold">{row.label}</h3>
     {row.needsReview ? <p className="mt-2 text-sm font-semibold">Needs review — this pick is no longer locked. Booking details are kept but excluded from totals.</p> : <p className="mt-2 flex items-center gap-1 text-sm font-semibold">{row.status === "booked" && <Check className="size-4" />}{row.status === "booked" ? "Booked" : "Not booked"}</p>}
+    {pendingNote}
     {editable ? form : <div className="mt-3 space-y-1 text-sm">
       <p>{row.status === "booked" ? `Booked by ${name}` : `${name} is booking this`}</p>
       {row.bookBy && <p>Book by {row.bookBy}</p>}

@@ -20,6 +20,7 @@ export type Database = {
           booked_by_member_id: string | null
           group_id: string
           kind: string
+          price_approved: boolean
           price_per_person: number | null
           ref_id: string
           status: string
@@ -31,6 +32,7 @@ export type Database = {
           booked_by_member_id?: string | null
           group_id: string
           kind: string
+          price_approved?: boolean
           price_per_person?: number | null
           ref_id: string
           status?: string
@@ -41,6 +43,7 @@ export type Database = {
           booked_by_member_id?: string | null
           group_id?: string
           kind?: string
+          price_approved?: boolean
           price_per_person?: number | null
           ref_id?: string
           status?: string

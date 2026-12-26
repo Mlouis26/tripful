@@ -127,6 +127,13 @@
       "when": 1798256464004,
       "tag": "0017_close_direct_group_function_access",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798256634624,
+      "tag": "0018_booking_price_approval",
+      "breakpoints": true
     }
   ]
 }

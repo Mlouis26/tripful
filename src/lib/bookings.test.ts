@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyBookings, bookingRows, bookingSaveSchema, bookingSummary, canEditBooking, canSaveBooking, needsBookingPrice, type BookingRow } from "./bookings";
+import { applyBookings, awaitingPriceApproval, bookingRows, bookingSaveSchema, bookingSummary, canEditBooking, canSaveBooking, needsBookingPrice, type BookingRow } from "./bookings";
 import { calcTotals, type TripState } from "./trip";
 import { costChanged, memberShares } from "./payments";
 
@@ -13,7 +13,7 @@ const trip = (): TripState => ({
     activities: [{ id: "a1", name: "Dinner", category: "Food", costPerPerson: 80, groupTotal: 400, description: "" }] },
   selectedStayId: "s1", selectedActivityIds: ["a1"], extras: { foodPerPersonPerDay: 0, drinksPerPersonPerDay: 0, transportPerPerson: 0 }, groomFree: false, covered: 1,
 });
-const row = (patch: Partial<BookingRow> = {}): BookingRow => ({ kind: "stay", refId: "s1", label: "House", status: "booked", bookedByMemberId: org, bookBy: null, pricePerPerson: 240, needsReview: false, ...patch });
+const row = (patch: Partial<BookingRow> = {}): BookingRow => ({ kind: "stay", refId: "s1", label: "House", status: "booked", bookedByMemberId: org, bookBy: null, pricePerPerson: 240, priceApproved: true, needsReview: false, ...patch });
 const polls = [{ kind: "stay" as const, refId: "s1", label: "House", locked: true }, { kind: "activity" as const, refId: "a1", label: "Dinner", locked: true }];
 
 describe("booked price replacement", () => {
@@ -43,6 +43,16 @@ describe("booked price replacement", () => {
   });
   it("allows a genuine zero price", () => {
     expect(calcTotals(applyBookings(trip(), [row({ pricePerPerson: 0 })])).lodging).toBe(0);
+  });
+  it("keeps the estimate for everyone until the organizer approves a member's price", () => {
+    const pending = row({ bookedByMemberId: sam, pricePerPerson: 1, priceApproved: false });
+    expect(awaitingPriceApproval(pending)).toBe(true);
+    expect(calcTotals(applyBookings(trip(), [pending])).total).toBe(1400);
+    expect(bookingSummary(trip(), [pending])).toMatchObject({ booked: 1, current: 350, difference: 0, higher: false });
+    const shares = memberShares(applyBookings(trip(), [pending]), [{ id: org }, { id: sam }, { id: other, covered: true }], {});
+    expect(shares[org]).toBe(350); expect(shares[sam]).toBe(350);
+    expect(awaitingPriceApproval(row({ bookedByMemberId: sam }))).toBe(false);
+    expect(bookingRows(polls, [], org)[0]?.priceApproved).toBe(false);
   });
   it("feeds updated prices into payment shares and preserves covered guests", () => {
     const shares = memberShares(applyBookings(trip(), [row()]), [{ id: org }, { id: sam }, { id: other, covered: true }], {});
