@@ -1,0 +1,12 @@
+REVOKE ALL ON FUNCTION public.sync_group_trip(uuid, jsonb, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.finalize_group_results(uuid, jsonb, jsonb, jsonb, uuid[]) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.reopen_group_results(uuid, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.set_group_status(uuid, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.cast_group_vote(uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.set_activity_vote(uuid, uuid, text, text, boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.sync_group_trip(uuid, jsonb, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.finalize_group_results(uuid, jsonb, jsonb, jsonb, uuid[]) TO service_role;
+GRANT EXECUTE ON FUNCTION public.reopen_group_results(uuid, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.set_group_status(uuid, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.cast_group_vote(uuid, uuid, uuid, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.set_activity_vote(uuid, uuid, text, text, boolean) TO service_role;

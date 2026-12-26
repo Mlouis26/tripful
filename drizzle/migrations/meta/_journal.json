@@ -120,6 +120,13 @@
       "when": 1798234040459,
       "tag": "0016_booking_checklist",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798256464004,
+      "tag": "0017_close_direct_group_function_access",
+      "breakpoints": true
     }
   ]
 }
