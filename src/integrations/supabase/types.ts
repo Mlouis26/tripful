@@ -624,6 +624,10 @@ export type Database = {
         }
         Returns: Json
       }
+      remove_group_guest: {
+        Args: { p_group_id: string; p_guest_id: string; p_new_key: string }
+        Returns: string
+      }
       reopen_group_results: {
         Args: { p_group_id: string; p_status?: string }
         Returns: Json

@@ -160,18 +160,10 @@ export async function removeGuest(userId: string, groupId: string, guestId: stri
     const { count } = await db.from("payments").select("id", { count: "exact", head: true }).eq("member_id", g.member_id);
     if ((count ?? 0) > 0) throw new Error("This guest has payments recorded. Remove those in Payments first.");
   }
-  // Someone who joined still holds the old link, so a new invite code replaces it before they are removed:
-  // if that fails nothing has changed and the organizer can try again.
-  let inviteKey: string | null = null;
-  if (g.member_id) {
-    inviteKey = newInviteKey();
-    const { error: keyError } = await db.from("trip_groups").update({ invite_key: inviteKey }).eq("id", groupId);
-    if (keyError) throw new Error("Couldn't remove that guest.");
-  }
-  // The row goes first, so the number is gone even if the next step fails.
-  const { error } = await db.from("group_guests").delete().eq("id", guestId).eq("group_id", groupId);
+  // One transaction removes the guest (and their number), their place in the group and the old invite code,
+  // so someone being removed never has a valid pass and the new code at the same time.
+  const { data: inviteKey, error } = await db.rpc("remove_group_guest", { p_group_id: groupId, p_guest_id: guestId, p_new_key: newInviteKey() });
   if (error) throw new Error("Couldn't remove that guest.");
-  if (g.member_id) await db.from("group_members").delete().eq("id", g.member_id).eq("group_id", groupId).eq("is_organizer", false);
   return { inviteKey };
 }
 
