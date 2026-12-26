@@ -41,7 +41,7 @@ export const listGuests = createServerFn({ method: "POST" }).middleware([require
     if (error) throw new Error("Couldn't load your guest list.");
     return {
       organizerName: await organizerName(data.groupId),
-      guests: (rows ?? []).map((g) => ({ id: g.id, name: g.name, phone: g.phone, covered: g.covered, joined: !!g.member_id })),
+      guests: (rows ?? []).map((g) => ({ id: g.id, name: g.name, phone: g.phone, covered: g.covered, joined: !!g.member_id, memberId: g.member_id })),
     };
   });
 

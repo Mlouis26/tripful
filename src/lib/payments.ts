@@ -112,10 +112,84 @@ export function cashAppLink(tag: string, amount: number) {
 const fmt = (n: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2 }).format(n);
 const date = (d: string | null) => (d ? new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : "before the trip");
 
+/** "Venmo @x · Zelle y · Cash App $z" from the details the organizer saved; empty when there are none. */
+export function payHow(s: PaymentSettings) {
+  return [s.venmo && `Venmo @${s.venmo.replace(/^@/, "")}`, s.zelle && `Zelle ${s.zelle}`, s.cashapp && `Cash App $${s.cashapp.replace(/^\$/, "")}`].filter(Boolean).join(" · ");
+}
+
 export function paymentReminder(destination: string, rows: { name: string; balance: number; due: { amount: number; dueDate: string | null } | null }[], s: PaymentSettings) {
   const owing = rows.filter((r) => r.balance > 0.5);
   if (!owing.length) return `Everyone's paid up for ${destination} — thank you!`;
   const lines = owing.map((r) => `• ${r.name}: ${fmt(r.balance)} left${r.due ? ` — ${fmt(r.due.amount)} due ${date(r.due.dueDate)}` : ""}`);
-  const how = [s.venmo && `Venmo @${s.venmo.replace(/^@/, "")}`, s.zelle && `Zelle ${s.zelle}`, s.cashapp && `Cash App $${s.cashapp.replace(/^\$/, "")}`].filter(Boolean).join(" · ");
+  const how = payHow(s);
   return `Payment reminder for our ${destination} trip 💸\n${lines.join("\n")}${how ? `\nPay via ${how}` : ""}\nAmounts are estimates and may change if plans change.`;
+}
+
+// ---- Nudges: who is overdue or due soon, and what to tell them ----
+
+export const DUE_SOON_DAYS = 7;
+const DAY_MS = 86400000;
+const utc = (iso: string) => Date.parse(iso + "T00:00:00Z");
+/** Today's date as the person's own calendar shows it (YYYY-MM-DD). */
+export function localToday(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/**
+ * Everything due so far: every payment step whose date has passed or falls within 7 days, minus what has been paid.
+ * The date is the earliest unmet step's. Null when nothing is unmet inside that window.
+ */
+export function dueNow(owed: number, paid: number, milestones: Milestone[], today: string) {
+  const sched = scheduleFor(owed, milestones);
+  const first = sched.find((x) => x.cumulative > paid + 0.5);
+  if (!first) return null;
+  const horizon = new Date(utc(today) + DUE_SOON_DAYS * DAY_MS).toISOString().slice(0, 10);
+  const inWindow = sched.filter((x) => x.dueDate <= horizon);
+  const amount = round((inWindow[inWindow.length - 1]?.cumulative ?? 0) - paid);
+  if (!(amount > 0.5)) return null;
+  return { amount, dueDate: first.dueDate, days: Math.round((utc(first.dueDate) - utc(today)) / DAY_MS) };
+}
+
+export function dueLabel(days: number) {
+  if (days === 0) return "Due today";
+  const n = Math.abs(days);
+  return `${days < 0 ? "Overdue" : "Due in"} ${n} ${n === 1 ? "day" : "days"}`;
+}
+
+export type Nudge = { id: string; name: string; balance: number; amount: number; dueDate: string; days: number; label: string };
+/** Guests with a balance who are overdue or due within 7 days, longest overdue first. Never the organizer or a covered guest. */
+export function nudgeList(
+  rows: { id: string; name: string; isOrganizer: boolean; covered?: boolean | undefined; owed: number; paid: number }[],
+  milestones: Milestone[], today: string,
+): Nudge[] {
+  const out: Nudge[] = [];
+  for (const r of rows) {
+    if (r.isOrganizer || r.covered) continue;
+    const balance = round(r.owed - r.paid);
+    if (!(balance > 0.5)) continue;
+    const due = dueNow(r.owed, r.paid, milestones, today);
+    if (due) out.push({ id: r.id, name: r.name, balance, ...due, label: dueLabel(due.days) });
+  }
+  return out.sort((a, b) => a.days - b.days || a.name.localeCompare(b.name));
+}
+
+export function firstName(name: string) {
+  return name.trim().split(/\s+/)[0] || "there";
+}
+
+/** One guest's reminder: their own amount due now and its date, how to pay, and the trip link. */
+export function personalReminder(to: { name: string; amount: number; dueDate: string | null }, destination: string, url: string, s: PaymentSettings) {
+  const how = payHow(s);
+  return [
+    `Hi ${firstName(to.name)}, a reminder for our ${destination} trip: ${fmt(to.amount)} is due ${date(to.dueDate)}.`,
+    how && `Pay via ${how}`,
+    `Trip details: ${url}`,
+    "Amounts may change if plans change.",
+  ].filter(Boolean).join("\n");
+}
+
+/** The group reminder: no names or amounts unless the organizer asks for them. */
+export function groupReminder(destination: string, url: string, rows: Parameters<typeof paymentReminder>[1], s: PaymentSettings, includeNames = false) {
+  if (!includeNames) return `Friendly reminder: payments for our ${destination} trip are due soon. See your share and how to pay here: ${url}`;
+  return `${paymentReminder(destination, rows, s)}\nTrip details: ${url}`;
 }

@@ -1,13 +1,13 @@
 // Guest list rules shared by the "Who's coming?" panel, the server and the tests. Pure: no storage, no network.
 export const MAX_GUESTS = 50;
 export const GUEST_NAME_MAX = 40;
-export const PHONE_NOTE = "Only you can see numbers. They're used to text invites from your own phone.";
+export const PHONE_NOTE = "Only you can see numbers. They're used to text invites and payment reminders from your own phone.";
 export const NAME_TAKEN_ERROR = "That name is already on the list.";
 export const PHONE_TAKEN_ERROR = "That number is already on the list.";
 export const PHONE_ERROR = "Enter a 10-digit US number, or leave it blank.";
 export const LIST_FULL_ERROR = `You can list up to ${MAX_GUESTS} guests.`;
 
-export type Guest = { id: string; name: string; phone: string | null; covered: boolean; joined: boolean };
+export type Guest = { id: string; name: string; phone: string | null; covered: boolean; joined: boolean; /** The joined member this guest is; only the signed-in organizer receives it. */ memberId?: string | null | undefined };
 type Listed = { id?: string | undefined; name: string; phone?: string | null | undefined };
 
 export function cleanName(name: string) {

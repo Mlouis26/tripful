@@ -1,3 +1,4 @@
+import type { PaymentNote } from "./payment-notes";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { TripState } from "./trip";
@@ -135,7 +136,17 @@ export const getGroup = createServerFn({ method: "POST" })
     const trip: TripState = !g.owner_user_id ? stored : guests.length
       ? { ...bare, input: { ...stored.input, people: headcount(guests) }, covered: guests.filter((x) => x.covered).length }
       : bare;
+    // "I've sent it" notes: the organizer gets every waiting one, a guest only their own newest.
+    const noteQuery = db.from("payment_notes").select("id, member_id, amount, note, status, created_at").eq("group_id", g.id);
+    const { data: noteRows, error: noteError } = meRow?.is_organizer
+      ? await noteQuery.eq("status", "pending").order("created_at")
+      : await noteQuery.eq("member_id", meId).order("created_at", { ascending: false }).limit(1);
+    if (noteError) throw new Error("Couldn't load payment notes.");
+    const paymentNotes: PaymentNote[] = (noteRows ?? [])
+      .filter((n) => n.status === "pending" || n.status === "declined")
+      .map((n) => ({ id: n.id, memberId: n.member_id, amount: Number(n.amount), note: n.note, status: n.status as PaymentNote["status"], createdAt: n.created_at }));
     const group: GroupView = {
+      paymentNotes,
       status: g.status as GroupStatus,
       bookings: (bookings ?? []).map((b) => ({ kind: b.kind as "stay" | "activity", refId: b.ref_id, status: b.status as "not_booked" | "booked", bookedByMemberId: b.booked_by_member_id, bookBy: b.book_by, priceApproved: b.price_approved, updatedAt: b.updated_at, pricePerPerson: b.price_per_person == null ? null : Number(b.price_per_person) })),
       ...(meRow?.is_organizer ? { reviewSource: stored } : {}),

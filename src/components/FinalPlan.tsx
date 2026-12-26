@@ -1,5 +1,13 @@
 import { BedDouble, CalendarPlus, Copy, ExternalLink, Lock, Plane, Printer, Wallet } from "lucide-react";
+import { useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import type { GroupCreds } from "@/lib/group-store";
+import { canSendNote, NOTE_MAX, NOTE_PRIVACY_LINE, type PaymentNote } from "@/lib/payment-notes";
+import { cancelPaymentNote, sendPaymentNote } from "@/lib/payment-notes.functions";
+import { cashAppLink, venmoLink, type PaymentSettings } from "@/lib/payments";
 import { ItineraryBoard } from "@/components/Itinerary";
 import type { BookingRow } from "@/lib/bookings";
 import { badgeFor, bookedBadges, finalStay, lastUpdated, viewerFlight, viewerShare } from "@/lib/final-plan";
@@ -14,6 +22,72 @@ const dateLabel = (iso: string) => {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 };
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+const money2 = (n: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2 }).format(n || 0);
+
+/** Pay links for the viewer's own amount, each shown only when the organizer saved that detail. Tripful takes no payment itself. */
+function PayButtons({ s, amount, destination, copy }: { s: PaymentSettings; amount: number; destination: string; copy: (text: string, msg: string) => void }) {
+  if (!s.venmo && !s.cashapp && !s.zelle) return null;
+  return (
+    <div className="grid gap-2 sm:grid-cols-3">
+      {s.venmo && <Button asChild variant="hero" className="min-h-12 rounded-full"><a href={venmoLink(s.venmo, amount, `${destination} trip`)} target="_blank" rel="noopener noreferrer">Pay with Venmo<ExternalLink className="size-4" /></a></Button>}
+      {s.cashapp && <Button asChild variant="outline" className="min-h-12 rounded-full"><a href={cashAppLink(s.cashapp, amount)} target="_blank" rel="noopener noreferrer">Pay with Cash App<ExternalLink className="size-4" /></a></Button>}
+      {s.zelle && <Button type="button" variant="outline" className="min-h-12 rounded-full" onClick={() => copy(s.zelle!, `Zelle info copied. Send ${money2(amount)} in your bank app.`)}><Copy className="size-4" />Copy Zelle email</Button>}
+    </div>
+  );
+}
+
+/** A guest tells the organizer they sent money. Nothing is recorded until the organizer confirms. */
+function SentIt({ note, amount, creds, refresh }: { note: PaymentNote | undefined; amount: number; creds: GroupCreds; refresh: () => void }) {
+  const send = useServerFn(sendPaymentNote);
+  const cancel = useServerFn(cancelPaymentNote);
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState(amount.toFixed(2));
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const run = async (fn: () => Promise<unknown>, done: string) => {
+    setBusy(true);
+    try { await fn(); toast.success(done); setOpen(false); refresh(); } catch (err) { toast.error(err instanceof Error ? err.message : "Couldn't save."); } finally { setBusy(false); }
+  };
+  if (note?.status === "pending") {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/60 p-3 text-sm">
+        <p>Waiting for the organizer to confirm <strong className="tabular-nums">{money2(note.amount)}</strong></p>
+        <Button type="button" variant="outline" className="min-h-11 rounded-full" disabled={busy} onClick={() => run(() => cancel({ data: { ...creds, noteId: note.id } }), "Note cancelled")}>Cancel</Button>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      {note?.status === "declined" && <p role="status" className="rounded-xl bg-destructive/10 p-3 text-sm">The organizer marked your {money2(note.amount)} note as not received. Your balance did not change.</p>}
+      {!open ? (
+        <Button type="button" variant="outline" className="min-h-12 w-full rounded-full sm:w-auto" onClick={() => setOpen(true)}>I've sent it</Button>
+      ) : (
+        <form
+          className="space-y-3 rounded-xl bg-muted/60 p-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const n = Number(value);
+            if (!(n > 0)) { toast.error("Enter an amount."); return; }
+            void run(() => send({ data: { ...creds, amount: n, note: text } }), "Sent to the organizer to confirm");
+          }}
+        >
+          <label className="block text-sm font-semibold">Amount you sent
+            <Input type="number" inputMode="decimal" min="0" step="0.01" className="mt-1 h-12" value={value} onChange={(e) => setValue(e.target.value)} />
+          </label>
+          <label className="block text-sm font-semibold">Note (optional)
+            <Input className="mt-1 h-12" maxLength={NOTE_MAX} value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. sent on Venmo this morning" aria-describedby="sent-note-help" />
+          </label>
+          <p id="sent-note-help" className="text-xs text-muted-foreground">{NOTE_PRIVACY_LINE} Your balance changes once the organizer confirms.</p>
+          <div className="grid grid-cols-2 gap-2">
+            <Button type="submit" variant="hero" className="min-h-12 rounded-full" disabled={busy}>Send</Button>
+            <Button type="button" variant="outline" className="min-h-12 rounded-full" disabled={busy} onClick={() => setOpen(false)}>Close</Button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
 
 function Section({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
   return (
@@ -41,7 +115,7 @@ function Leg({ label, leg }: { label: string; leg: FlightLeg }) {
   );
 }
 
-export function FinalPlan({ g, trip, rows, url, copy }: { g: GroupView; trip: TripState; rows: BookingRow[]; url: string; copy: (text: string, msg: string) => void }) {
+export function FinalPlan({ g, trip, rows, url, copy, creds, refresh }: { g: GroupView; trip: TripState; rows: BookingRow[]; url: string; copy: (text: string, msg: string) => void; creds: GroupCreds; refresh: () => void }) {
   const me = g.me!;
   const { input } = trip;
   const flight = viewerFlight(input, me.origin);
@@ -118,6 +192,13 @@ export function FinalPlan({ g, trip, rows, url, copy }: { g: GroupView; trip: Tr
           <div className="flex justify-between gap-3"><dt>Paid</dt><dd className="font-semibold tabular-nums">{usd(share.paid)}</dd></div>
           <div className="flex justify-between gap-3 border-t border-border pt-1.5 text-base"><dt className="font-bold">Left to pay</dt><dd className="font-bold tabular-nums">{usd(share.left)}</dd></div>
         </dl>
+        {share.next && (
+          <div className="mt-3 space-y-3 border-t border-border pt-3 print:hidden">
+            <p className="text-sm font-semibold">{share.next.dueDate ? `Next payment due ${dateLabel(share.next.dueDate)}` : "Next payment"}: <span className="tabular-nums">{money2(share.next.amount)}</span></p>
+            <PayButtons s={g.paymentSettings} amount={share.next.amount} destination={input.destination} copy={copy} />
+            {canSendNote(me) && <SentIt key={g.paymentNotes?.[0]?.id ?? "none"} note={g.paymentNotes?.find((n) => n.memberId === me.id)} amount={share.next.amount} creds={creds} refresh={refresh} />}
+          </div>
+        )}
       </Section>
     </div>
   );

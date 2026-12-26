@@ -2,7 +2,7 @@
 import type { BookingRow } from "./bookings";
 import { flightForCity, type SavedFlight } from "./flights";
 import type { MemberView } from "./group";
-import { memberShares, type PaymentRow, type PaymentSettings } from "./payments";
+import { defaultMilestones, dueNow, localToday, memberShares, nextDue, type PaymentRow, type PaymentSettings } from "./payments";
 import { userStays, type Stay, type TripInput, type TripState } from "./trip";
 
 /** The flight saved for the viewer's own departure city, and never any other city's. */
@@ -30,13 +30,21 @@ export function finalStay(trip: Pick<TripState, "suggestions" | "selectedStayId"
 }
 
 const round = (n: number) => Math.round(n * 100) / 100;
-/** The viewer's own money only: share before flights, their flight part, what they paid and what is left (matches Payments). */
-export function viewerShare(trip: TripState, me: Pick<MemberView, "id">, members: Pick<MemberView, "id" | "origin" | "covered">[], settings: PaymentSettings, payments: PaymentRow[]) {
+/**
+ * The viewer's own money only: share before flights, their flight part, what they paid and what is left (matches Payments).
+ * `next` is the amount due now (every step dated up to 7 days ahead, minus what was paid) with the earliest unmet date;
+ * when nothing falls in that window yet it is the next step, so it is never $0 while money is still owed.
+ */
+export function viewerShare(trip: TripState, me: Pick<MemberView, "id">, members: Pick<MemberView, "id" | "origin" | "covered">[], settings: PaymentSettings, payments: PaymentRow[], today = localToday()) {
   const total = memberShares(trip, members, settings)[me.id] ?? 0;
   const noFlights: TripState = { ...trip, input: { ...trip.input, origins: [], flights: [] } };
   const beforeFlights = memberShares(noFlights, members, { ...settings, fares: {} })[me.id] ?? 0;
   const paid = round(payments.filter((p) => p.memberId === me.id).reduce((sum, p) => sum + p.amount, 0));
-  return { beforeFlights, flights: round(Math.max(0, total - beforeFlights)), total, paid, left: round(Math.max(0, total - paid)) };
+  const left = round(Math.max(0, total - paid));
+  const milestones = settings.milestones?.length ? settings.milestones : defaultMilestones(trip.input.checkIn, today);
+  const due = left > 0.5 ? dueNow(total, paid, milestones, today) ?? nextDue(total, paid, milestones) : null;
+  const next: { amount: number; dueDate: string | null } | null = due ? { amount: due.amount, dueDate: due.dueDate } : null;
+  return { beforeFlights, flights: round(Math.max(0, total - beforeFlights)), total, paid, left, next };
 }
 
 /** Newest booking change, or null when nothing has a date. */

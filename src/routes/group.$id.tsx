@@ -304,7 +304,7 @@ function GroupBoard({ g, creds, refresh, reviewRequested = false }: { g: GroupVi
           </TabsList>
         </div>
 
-        {finalized && <TabsContent value="final"><FinalPlan g={g} trip={currentPlan} rows={bookings} url={url} copy={copy} /></TabsContent>}
+        {finalized && <TabsContent value="final"><FinalPlan g={g} trip={currentPlan} rows={bookings} url={url} copy={copy} creds={creds} refresh={refresh} /></TabsContent>}
 
         <TabsContent value="vote" className="mx-auto max-w-5xl px-4 pb-16">
           {g.polls.length === 0 ? (
@@ -385,7 +385,7 @@ function GroupBoard({ g, creds, refresh, reviewRequested = false }: { g: GroupVi
         </TabsContent>
 
         <TabsContent value="pay" className="mx-auto max-w-5xl px-4 pb-16">
-          <PaymentsPanel g={g} creds={creds} trip={currentPlan} refresh={refresh} copy={copy} bookingIncrease={finalized && bookingCosts.higher ? bookingCosts.difference : 0} />
+          <PaymentsPanel g={g} creds={creds} trip={currentPlan} refresh={refresh} copy={copy} url={url} bookingIncrease={finalized && bookingCosts.higher ? bookingCosts.difference : 0} />
         </TabsContent>
         {finalized && <TabsContent value="booking" className="mx-auto max-w-5xl px-4 pb-16"><BookingChecklist g={g} creds={creds} trip={planned} rows={bookings} /></TabsContent>}
       </Tabs>

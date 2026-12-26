@@ -1,17 +1,24 @@
 import { useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertTriangle, Copy, ExternalLink, Plus, Save, Trash2, Wallet } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { AlertTriangle, BellRing, Copy, ExternalLink, MessageSquare, Plus, Save, Trash2, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
+import { Switch } from "@/components/ui/switch";
+import { useTripAuth } from "@/components/TripAuth";
+import { smsLink } from "@/lib/guests";
+import { listGuests } from "@/lib/guests.functions";
+import { canResolveNote, type PaymentNote } from "@/lib/payment-notes";
+import { confirmPaymentNote, declinePaymentNote } from "@/lib/payment-notes.functions";
 import { cn } from "@/lib/utils";
 import type { GroupCreds } from "@/lib/group-store";
 import type { GroupView } from "@/lib/group";
 import { deletePayment, recordPayment, savePaymentSettings, setMemberOrigin } from "@/lib/group.functions";
 import {
-  canRecordPaymentFor, cashAppLink, costChanged, defaultMilestones, memberShares, methodLabels, nextDue, paymentReminder, scheduleFor, statusOf, venmoLink,
-  type Milestone, type PaymentMethod, type PaymentSettings, type Status,
+  canRecordPaymentFor, cashAppLink, costChanged, defaultMilestones, groupReminder, localToday, memberShares, methodLabels, nextDue, nudgeList, personalReminder, scheduleFor, statusOf, venmoLink,
+  type Milestone, type Nudge, type PaymentMethod, type PaymentSettings, type Status,
 } from "@/lib/payments";
 import type { TripState } from "@/lib/trip";
 import { flightFares, flightStatusLabel, flightTotals } from "@/lib/flights";
@@ -28,8 +35,8 @@ function StatusBadge({ s }: { s: Status }) {
   return <span className={cn("inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold", badge[s])}>{s}</span>;
 }
 
-export function PaymentsPanel({ g, creds, trip, refresh, copy, bookingIncrease = 0 }: {
-  bookingIncrease?: number; g: GroupView; creds: GroupCreds; trip: TripState; refresh: () => void; copy: (text: string, msg: string) => void;
+export function PaymentsPanel({ g, creds, trip, refresh, copy, url, bookingIncrease = 0 }: {
+  bookingIncrease?: number; url: string; g: GroupView; creds: GroupCreds; trip: TripState; refresh: () => void; copy: (text: string, msg: string) => void;
 }) {
   const isOrg = !!g.me?.isOrganizer;
   const s = g.paymentSettings;
@@ -45,12 +52,18 @@ export function PaymentsPanel({ g, creds, trip, refresh, copy, bookingIncrease =
   const totalCost = rows.filter((r) => canRecordPaymentFor(r.m)).reduce((a, r) => a + r.owed, 0);
   const pct = totalCost > 0 ? Math.min(100, (g.collected / totalCost) * 100) : 0;
   const changedCount = rows.filter((r) => r.changed).length;
+  const [withNames, setWithNames] = useState(false);
+  const nudges = isOrg ? nudgeList(rows.map((r) => ({ id: r.m.id, name: r.m.name, isOrganizer: r.m.isOrganizer, covered: r.m.covered, owed: r.owed, paid: r.paid })), milestones, localToday()) : [];
+  const waiting = isOrg ? (g.paymentNotes ?? []).filter((n) => n.status === "pending") : [];
 
   return (
     <div className="mt-4 space-y-4">
       <p className="text-sm text-muted-foreground">
         Tripful doesn't process payments — it tracks them. Amounts use the cost calculator, with booked prices replacing estimates when entered.
       </p>
+      {waiting.length > 0 && <WaitingNotes notes={waiting} rows={rows} creds={creds} me={g.me!} refresh={refresh} />}
+      {nudges.length > 0 && <NudgeList g={g} nudges={nudges} destination={trip.input.destination} url={url} s={s} copy={copy} />}
+
       <section className="rounded-3xl bg-card p-5 shadow-card">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
@@ -72,12 +85,17 @@ export function PaymentsPanel({ g, creds, trip, refresh, copy, bookingIncrease =
       {isOrg ? <OrgTable g={g} creds={creds} rows={rows} refresh={refresh} trip={trip} s={s} /> : <MyBalance row={rows.find((r) => r.m.id === g.me?.id)} milestones={milestones} s={s} destination={trip.input.destination} copy={copy} />}
 
       {isOrg && (
-        <Button
-          variant="hero" className="rounded-full"
-          onClick={() => copy(paymentReminder(trip.input.destination, rows.filter((r) => canRecordPaymentFor(r.m)).map((r) => ({ name: r.m.name, balance: r.balance, due: r.due })), s), "Payment reminder copied — paste it in your group chat")}
-        >
-          <Copy className="size-4" />Send reminder
-        </Button>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button
+            variant="hero" className="min-h-11 rounded-full"
+            onClick={() => copy(groupReminder(trip.input.destination, url, rows.filter((r) => canRecordPaymentFor(r.m)).map((r) => ({ name: r.m.name, balance: r.balance, due: r.due })), s, withNames), "Payment reminder copied — paste it in your group chat")}
+          >
+            <Copy className="size-4" />Send reminder
+          </Button>
+          <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
+            <Switch checked={withNames} onCheckedChange={setWithNames} />Include names and amounts
+          </label>
+        </div>
       )}
 
       {isOrg && <Settings g={g} creds={creds} trip={trip} s={s} milestones={milestones} refresh={refresh} />}
@@ -356,5 +374,82 @@ function Settings({ g, creds, trip, s, milestones, refresh }: { g: GroupView; cr
         <Save className="size-4" />Save settings
       </Button>
     </section>
+  );
+}
+
+/** Organizer only: who is overdue or due within a week, with a message to copy or text from the organizer's own phone. */
+function NudgeList({ g, nudges, destination, url, s, copy }: { g: GroupView; nudges: Nudge[]; destination: string; url: string; s: PaymentSettings; copy: (t: string, m: string) => void }) {
+  const auth = useTripAuth();
+  const list = useServerFn(listGuests);
+  // Saved numbers load only for the signed-in owner of the guest list; without them a row offers Copy only.
+  const { data } = useQuery({ queryKey: ["nudge-phones", g.id], queryFn: () => list({ data: { groupId: g.id } }), enabled: !!auth.user && g.hasOwner, retry: false, staleTime: 60_000 });
+  const phones = new Map((data?.guests ?? []).flatMap((x) => (x.memberId && x.phone ? [[x.memberId, x.phone] as const] : [])));
+  return (
+    <section aria-labelledby="nudge-heading" className="rounded-3xl bg-card p-5 shadow-card">
+      <h2 id="nudge-heading" className="flex items-center gap-2 text-lg font-bold"><BellRing className="size-5 text-primary" />Needs a nudge</h2>
+      <p className="text-sm text-muted-foreground">Overdue or due within 7 days. Messages go out from your own phone; Tripful sends nothing.</p>
+      <ul className="mt-3 divide-y">
+        {nudges.map((n) => {
+          const text = personalReminder(n, destination, url, s);
+          const phone = phones.get(n.id);
+          return (
+            <li key={n.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-3">
+              <div className="min-w-0">
+                <p className="truncate font-semibold">{n.name}</p>
+                <p className="text-sm text-muted-foreground">{money(n.balance)} left · {money(n.amount)} due now</p>
+                <p className={cn("text-sm font-semibold", n.days < 0 ? "text-destructive" : "text-foreground")}>{n.label}</p>
+              </div>
+              <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
+                <Button type="button" variant="outline" className="min-h-11 rounded-full" aria-label={`Copy reminder for ${n.name}`} onClick={() => copy(text, `Reminder for ${n.name} copied`)}><Copy className="size-4" />Copy</Button>
+                {phone && <Button asChild variant="outline" className="min-h-11 rounded-full"><a href={smsLink(phone, text)} aria-label={`Text reminder to ${n.name}`}><MessageSquare className="size-4" />Text</a></Button>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/** Organizer only: guests who said "I've sent it". A balance changes only on Confirm. */
+function WaitingNotes({ notes, rows, creds, me, refresh }: { notes: PaymentNote[]; rows: Row[]; creds: GroupCreds; me: { isOrganizer: boolean }; refresh: () => void }) {
+  return (
+    <section aria-labelledby="waiting-heading" className="rounded-3xl border-2 border-primary/30 bg-card p-5 shadow-card">
+      <h2 id="waiting-heading" className="text-lg font-bold">Waiting for you to confirm</h2>
+      <p className="text-sm text-muted-foreground">These guests say they sent money. Balances change only when you confirm.</p>
+      <ul className="mt-3 divide-y">
+        {notes.map((n) => {
+          const row = rows.find((r) => r.m.id === n.memberId);
+          return row && canResolveNote(me, n, row.m) ? <WaitingNote key={n.id} note={n} row={row} creds={creds} refresh={refresh} /> : null;
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function WaitingNote({ note, row, creds, refresh }: { note: PaymentNote; row: Row; creds: GroupCreds; refresh: () => void }) {
+  const confirm = useServerFn(confirmPaymentNote);
+  const decline = useServerFn(declinePaymentNote);
+  const [method, setMethod] = useState<PaymentMethod>("venmo");
+  const [busy, setBusy] = useState(false);
+  const run = async (fn: () => Promise<unknown>, done: string) => {
+    setBusy(true);
+    try { await fn(); toast.success(done); refresh(); } catch (err) { toast.error(err instanceof Error ? err.message : "Couldn't save."); } finally { setBusy(false); }
+  };
+  return (
+    <li className="space-y-2 py-3">
+      <p className="break-words"><strong>{row.m.name}</strong> says they sent <strong>{money(note.amount)}</strong>{note.note ? <span className="text-muted-foreground"> · “{note.note}”</span> : null}</p>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="text-xs font-semibold">How it was paid
+          <select className="mt-1 block h-11 rounded-md border bg-background px-2 text-sm" value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)} aria-label={`How ${row.m.name} paid`}>
+            {Object.entries(methodLabels).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+        </label>
+        <Button type="button" variant="hero" className="min-h-11 rounded-full" disabled={busy}
+          onClick={() => run(() => confirm({ data: { ...creds, noteId: note.id, method, owedAtRecord: row.owed } }), `Marked ${money(note.amount)} received from ${row.m.name}`)}>Confirm</Button>
+        <Button type="button" variant="outline" className="min-h-11 rounded-full" disabled={busy}
+          onClick={() => run(() => decline({ data: { ...creds, noteId: note.id } }), "Marked as not received")}>Not received</Button>
+      </div>
+    </li>
   );
 }

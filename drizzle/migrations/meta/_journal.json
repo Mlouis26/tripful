@@ -134,6 +134,13 @@
       "when": 1798256634624,
       "tag": "0018_booking_price_approval",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798300869135,
+      "tag": "0019_payment_notes",
+      "breakpoints": true
     }
   ]
 }

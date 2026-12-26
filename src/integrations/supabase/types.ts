@@ -253,6 +253,68 @@ export type Database = {
         }
         Relationships: []
       }
+      payment_notes: {
+        Row: {
+          amount: number
+          created_at: string
+          group_id: string
+          id: string
+          member_id: string
+          method: string | null
+          note: string
+          payment_id: string | null
+          resolved_at: string | null
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          created_at?: string
+          group_id: string
+          id?: string
+          member_id: string
+          method?: string | null
+          note?: string
+          payment_id?: string | null
+          resolved_at?: string | null
+          status?: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          group_id?: string
+          id?: string
+          member_id?: string
+          method?: string | null
+          note?: string
+          payment_id?: string | null
+          resolved_at?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payment_notes_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "trip_groups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payment_notes_member_id_fkey"
+            columns: ["member_id"]
+            isOneToOne: false
+            referencedRelation: "group_members"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payment_notes_payment_id_fkey"
+            columns: ["payment_id"]
+            isOneToOne: false
+            referencedRelation: "payments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       payments: {
         Row: {
           amount: number
@@ -563,6 +625,17 @@ export type Database = {
         Args: { p_group_id: string; p_status?: string }
         Returns: Json
       }
+      resolve_payment_note: {
+        Args: {
+          p_actor_id: string
+          p_confirm: boolean
+          p_group_id: string
+          p_method: string
+          p_note_id: string
+          p_owed: number
+        }
+        Returns: undefined
+      }
       save_group_booking: {
         Args: {
           p_actor_id: string
@@ -575,6 +648,15 @@ export type Database = {
           p_status: string
         }
         Returns: undefined
+      }
+      send_payment_note: {
+        Args: {
+          p_amount: number
+          p_group_id: string
+          p_member_id: string
+          p_note: string
+        }
+        Returns: string
       }
       set_activity_vote: {
         Args: {

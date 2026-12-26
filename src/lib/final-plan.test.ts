@@ -42,16 +42,42 @@ describe("final stay", () => {
 describe("viewer's share", () => {
   // $1,000 stay for 3 people with 1 covered: $500 for each of the 2 payers.
   it("shows the share before flights, what was paid and what is left, for the viewer only", () => {
-    const share = viewerShare(trip(), { id: sam }, members, {}, [pay(sam, 150), pay(sam, 50), pay(org, 999)]);
-    expect(share).toEqual({ beforeFlights: 500, flights: 0, total: 500, paid: 200, left: 300 });
+    const share = viewerShare(trip(), { id: sam }, members, {}, [pay(sam, 150), pay(sam, 50), pay(org, 999)], "2026-12-01");
+    expect(share).toMatchObject({ beforeFlights: 500, flights: 0, total: 500, paid: 200, left: 300 });
   });
   it("keeps flights out of the before-flights figure but in what is left, matching Payments", () => {
-    const share = viewerShare(trip(), { id: sam }, members, { flightSplit: "own", fares: { Boston: 320, Austin: 100 } }, [pay(sam, 200)]);
-    expect(share).toEqual({ beforeFlights: 500, flights: 320, total: 820, paid: 200, left: 620 });
+    const share = viewerShare(trip(), { id: sam }, members, { flightSplit: "own", fares: { Boston: 320, Austin: 100 } }, [pay(sam, 200)], "2026-12-01");
+    expect(share).toMatchObject({ beforeFlights: 500, flights: 320, total: 820, paid: 200, left: 620 });
   });
   it("gives a covered guest a $0 share and never a negative balance", () => {
     expect(viewerShare(trip(), { id: kim }, members, {}, [])).toMatchObject({ beforeFlights: 0, total: 0, left: 0 });
     expect(viewerShare(trip(), { id: sam }, members, {}, [pay(sam, 900)]).left).toBe(0);
+  });
+});
+
+describe("next payment on the share card", () => {
+  const ms = [
+    { id: "m1", label: "Deposit", percent: 25, dueDate: "2026-12-01" },
+    { id: "m2", label: "Second", percent: 25, dueDate: "2026-12-10" },
+    { id: "m3", label: "Rest", percent: 50, dueDate: "2027-01-05" },
+  ];
+  const next = (paid: number, today: string) => viewerShare(trip(), { id: sam }, members, { milestones: ms }, paid ? [pay(sam, paid)] : [], today).next;
+  it("is everything due so far minus what was paid, dated by the earliest unmet step", () => {
+    // $500 share: $125 was due Dec 1 and $125 is due Dec 10 (within 7 days of Dec 5).
+    expect(next(0, "2026-12-05")).toEqual({ amount: 250, dueDate: "2026-12-01" });
+    expect(next(100, "2026-12-05")).toEqual({ amount: 150, dueDate: "2026-12-01" });
+    expect(next(125, "2026-12-05")).toEqual({ amount: 125, dueDate: "2026-12-10" });
+  });
+  it("falls back to the next step when nothing is due within 7 days, so it is never $0", () => {
+    expect(next(250, "2026-12-05")).toEqual({ amount: 250, dueDate: "2027-01-05" });
+    expect(next(0, "2026-11-01")).toEqual({ amount: 125, dueDate: "2026-12-01" });
+  });
+  it("is nothing once the share is paid, and for a covered guest", () => {
+    expect(next(500, "2026-12-05")).toBeNull();
+    expect(viewerShare(trip(), { id: kim }, members, { milestones: ms }, [], "2026-12-05").next).toBeNull();
+  });
+  it("uses only the viewer's own payments", () => {
+    expect(viewerShare(trip(), { id: sam }, members, { milestones: ms }, [pay(org, 400)], "2026-12-05").next).toEqual({ amount: 250, dueDate: "2026-12-01" });
   });
 });
 
