@@ -17,7 +17,7 @@ import { applyBookings, bookingRows, bookingSummary } from "@/lib/bookings";
 import { PaymentsPanel } from "@/components/PaymentsPanel";
 import { useGroupActivityHooks } from "@/components/GroupActivities";
 import { loadCreds, saveCreds, type GroupCreds } from "@/lib/group-store";
-import { activityLike, applyLocks, toActivity, withGroupActivities, withoutGroupActivities, closesInLabel, isClosed, pendingVoters, rankPolls, reminderMessage, type Choice, type GroupView, type InviteView, type PollKind, type PollView } from "@/lib/group";
+import { groupLink, INVITE_CLOSED, activityLike, applyLocks, toActivity, withGroupActivities, withoutGroupActivities, closesInLabel, isClosed, pendingVoters, rankPolls, reminderMessage, type Choice, type GroupView, type InviteView, type PollKind, type PollView } from "@/lib/group";
 import { tripTypeLabel, type TripState } from "@/lib/trip";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { GuestListPanel } from "@/components/GuestListPanel";
@@ -25,7 +25,11 @@ import { LockResultsReview } from "@/components/LockResultsReview";
 import { useTripAuth } from "@/components/TripAuth";
 
 export const Route = createFileRoute("/group/$id")({
-  validateSearch: (s: Record<string, unknown>): { review?: boolean } => ({ ...(s["review"] === true || s["review"] === "true" ? { review: true } : {}) }),
+  validateSearch: (s: Record<string, unknown>): { review?: boolean; k?: string } => ({
+    ...(s["review"] === true || s["review"] === "true" ? { review: true } : {}),
+    // The invite code that lets someone new join; members who already joined do not need it.
+    ...(typeof s["k"] === "string" && s["k"] ? { k: s["k"].slice(0, 100) } : {}),
+  }),
   head: () => ({
     meta: [
       { title: "Vote on the trip — Tripful" },
@@ -52,7 +56,7 @@ const choices: { id: Choice; label: string }[] = [
 
 function GroupPage() {
   const { id } = Route.useParams();
-  const { review } = Route.useSearch();
+  const { review, k: inviteKey } = Route.useSearch();
   const [creds, setCreds] = useState<GroupCreds | null>(null);
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -66,7 +70,7 @@ function GroupPage() {
     queryKey: qk,
     enabled: ready,
     refetchInterval: 4000, // live-ish counts without exposing votes to the browser directly
-    queryFn: () => fetchGroup({ data: { groupId: id, ...(creds ? { memberId: creds.memberId, token: creds.token } : {}) } }),
+    queryFn: () => fetchGroup({ data: { groupId: id, ...(inviteKey ? { key: inviteKey } : {}), ...(creds ? { memberId: creds.memberId, token: creds.token } : {}) } }),
   });
   const refresh = () => qc.invalidateQueries({ queryKey: ["group", id] });
 
@@ -83,12 +87,12 @@ function GroupPage() {
   }
   // Until this browser has joined, the server sends only the invite: no plan, guest list, votes or money.
   const g = loaded.group;
-  if (!g || !g.me || !creds) return <JoinForm group={loaded.invite} onJoined={(c) => { saveCreds(c); setCreds(c); }} />;
+  if (!g || !g.me || !creds) return <JoinForm group={loaded.invite} inviteKey={inviteKey} onJoined={(c) => { saveCreds(c); setCreds(c); }} />;
   if (!g.planReady) return <PlanPending g={g} creds={creds} refresh={refresh} />;
   return <GroupBoard g={g} creds={creds} refresh={refresh} reviewRequested={review === true} />;
 }
 
-function JoinForm({ group, onJoined }: { group: InviteView; onJoined: (c: GroupCreds) => void }) {
+function JoinForm({ group, inviteKey, onJoined }: { group: InviteView; inviteKey: string | undefined; onJoined: (c: GroupCreds) => void }) {
   const join = useServerFn(joinGroup);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -99,13 +103,25 @@ function JoinForm({ group, onJoined }: { group: InviteView; onJoined: (c: GroupC
   const go = async (who: { name: string } | { guestId: string }) => {
     setBusy(true);
     try {
-      onJoined(await join({ data: { groupId: group.id, ...who } }));
+      onJoined(await join({ data: { groupId: group.id, ...(inviteKey ? { key: inviteKey } : {}), ...who } }));
     } catch (e) {
       toast.error(e instanceof Error && e.message ? e.message : "Couldn't join. Try again.");
     } finally {
       setBusy(false);
     }
   };
+  if (group.closed) {
+    return (
+      <main className="grid min-h-screen place-items-center px-4 text-center">
+        <div className="max-w-md">
+          <p className="text-sm font-semibold uppercase tracking-widest text-primary">{tripTypeLabel(group.tripType)}</p>
+          <h1 className="mt-1 text-3xl font-extrabold">{group.destination}</h1>
+          <p className="mt-3 text-muted-foreground">{INVITE_CLOSED}</p>
+          <p className="mt-2 text-sm text-muted-foreground">Already joined? Open the trip on the phone or browser you joined with.</p>
+        </div>
+      </main>
+    );
+  }
   return (
     <main className="min-h-screen">
       <div className="mx-auto max-w-md px-4 py-16">
@@ -232,7 +248,7 @@ function GroupBoard({ g, creds, refresh, reviewRequested = false }: { g: GroupVi
       saveTrip({ data: { ...creds, trip: withoutGroupActivities(t) as unknown as Record<string, unknown> } }).then(refresh, () => toast.error("Couldn't save your changes."));
     }, 800);
   };
-  const url = typeof window !== "undefined" ? `${window.location.origin}/group/${g.id}` : "";
+  const url = typeof window !== "undefined" ? groupLink(window.location.origin, g.id, g.inviteKey) : "";
 
   const run = async (p: Promise<unknown>, ok?: string) => {
     try {

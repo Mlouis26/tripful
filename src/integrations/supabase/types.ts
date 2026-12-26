@@ -495,6 +495,7 @@ export type Database = {
           auto_vote_activities: boolean
           created_at: string
           id: string
+          invite_key: string | null
           owner_user_id: string | null
           payment_settings: NonNullable<Json>
           plan_ready: boolean
@@ -508,6 +509,7 @@ export type Database = {
           auto_vote_activities?: boolean
           created_at?: string
           id?: string
+          invite_key?: string | null
           owner_user_id?: string | null
           payment_settings?: NonNullable<Json>
           plan_ready?: boolean
@@ -520,6 +522,7 @@ export type Database = {
           auto_vote_activities?: boolean
           created_at?: string
           id?: string
+          invite_key?: string | null
           owner_user_id?: string | null
           payment_settings?: NonNullable<Json>
           plan_ready?: boolean

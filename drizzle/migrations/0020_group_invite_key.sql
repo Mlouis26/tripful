@@ -1,0 +1,2 @@
+ALTER TABLE public.trip_groups ADD COLUMN invite_key text;
+COMMENT ON COLUMN public.trip_groups.invite_key IS 'Secret part of the invite link. Joining needs it when set; replaced when the organizer removes a guest who had joined.';

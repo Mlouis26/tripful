@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { finalizeGroupResults, reopenGroupResults } from "@/lib/group-results.functions";
 import { defaultResultPicks, flightPollGroups, pollRevision, projectResults } from "@/lib/group-results";
-import { pendingVoters, rankPolls, reminderMessage, withGroupActivities, type GroupView, type PollView } from "@/lib/group";
+import { groupLink, pendingVoters, rankPolls, reminderMessage, withGroupActivities, type GroupView, type PollView } from "@/lib/group";
 import { calcTotals, usd } from "@/lib/trip";
 import type { GroupCreds } from "@/lib/group-store";
 import { cn } from "@/lib/utils";
@@ -85,7 +85,7 @@ export function LockResultsReview({ g, creds, refresh, open, onOpenChange }: {
   };
 
   const copyReminder = async () => {
-    const url = `${window.location.origin}/group/${g.id}`;
+    const url = groupLink(window.location.origin, g.id, g.inviteKey);
     try {
       await navigator.clipboard.writeText(reminderMessage(pending.map((m) => m.name), g.trip.input.destination, url));
       toast.success("Reminder copied");

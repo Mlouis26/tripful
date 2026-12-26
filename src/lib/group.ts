@@ -68,6 +68,8 @@ export type GroupView = {
   planReady: boolean;
   /** The group is tied to an organizer's account, so it has a guest list. */
   hasOwner: boolean;
+  /** Secret part of the invite link, sent only to people who have joined. Null on trips made before invite codes. */
+  inviteKey?: string | null | undefined;
   /** Names the organizer listed that nobody has joined as yet. Names only, never numbers. */
   openNames: { id: string; name: string }[];
 };
@@ -76,6 +78,8 @@ export type GroupView = {
 export type InviteView = {
   id: string; destination: string; tripType: TripState["input"]["tripType"]; planReady: boolean;
   organizer: string | null; joined: number; openNames: { id: string; name: string }[];
+  /** The link's invite code is missing or was replaced: nobody can join with it. */
+  closed?: boolean | undefined;
 };
 /** What the group page loads: the plan, people, votes and money only when the caller proved they joined. */
 export type GroupLoad = { invite: InviteView; group: GroupView | null };
@@ -84,6 +88,19 @@ export function inviteView(id: string, trip: TripState, planReady: boolean, memb
     id, destination: trip.input.destination, tripType: trip.input.tripType, planReady,
     organizer: members.find((m) => m.isOrganizer)?.name ?? null, joined: members.length, openNames,
   };
+}
+
+export const INVITE_CLOSED = "This invite link no longer works. Ask the organizer for a new one.";
+/** A group with an invite code lets someone join only with the current one; the organizer's removal of a joined guest replaces it. */
+export function inviteOpen(current: string | null | undefined, given: string | null | undefined) {
+  return !current || current === given;
+}
+/** What a holder of an out-of-date link sees: the trip's name and who invited them, nothing to pick or count. */
+export function closedInvite(v: InviteView): InviteView {
+  return { ...v, joined: 0, openNames: [], closed: true };
+}
+export function groupLink(origin: string, id: string, key?: string | null) {
+  return `${origin}/group/${id}${key ? `?k=${encodeURIComponent(key)}` : ""}`;
 }
 
 /** Yes = 2 points, Maybe = 1, No = 0; ties broken by more Yes votes. */

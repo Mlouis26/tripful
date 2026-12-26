@@ -5,7 +5,7 @@ import type { TripState } from "./trip";
 import { hashToken as hash, newToken } from "./group-token";
 import { cleanName, headcount, MAX_GUESTS, nameKey } from "./guests";
 import { canGoFree, canRecordPaymentFor, HONOREE_ERROR, OWN_PAYMENT_ERROR, type PaymentMethod, type PaymentRow, type PaymentSettings } from "./payments";
-import { inviteView, type Choice, type GroupActivityView, type GroupLoad, type GroupStatus, type GroupView, type MemberView, type PollKind, type PollView } from "./group";
+import { closedInvite, INVITE_CLOSED, inviteOpen, inviteView, type Choice, type GroupActivityView, type GroupLoad, type GroupStatus, type GroupView, type MemberView, type PollKind, type PollView } from "./group";
 import { groupCredentials, type GroupCredentials } from "./group-credentials";
 import { groupAdmin as admin, verifyGroup as verify } from "./group-auth.server";
 
@@ -32,11 +32,13 @@ async function addMember(groupId: string, n: string, isOrganizer: boolean) {
 
 const NAME_GONE = "That name was just taken. Pick another or add your own.";
 export const joinGroup = createServerFn({ method: "POST" })
-  .validator((d) => z.object({ groupId: z.string().uuid(), name: name.optional(), guestId: z.string().uuid().optional() }).refine((v) => v.name || v.guestId).parse(d))
+  .validator((d) => z.object({ groupId: z.string().uuid(), name: name.optional(), guestId: z.string().uuid().optional(), key: z.string().max(100).optional() }).refine((v) => v.name || v.guestId).parse(d))
   .handler(async ({ data }) => {
     const db = await admin();
-    const { data: g } = await db.from("trip_groups").select("id, owner_user_id").eq("id", data.groupId).maybeSingle();
+    const { data: g } = await db.from("trip_groups").select("id, owner_user_id, invite_key").eq("id", data.groupId).maybeSingle();
     if (!g) throw new Error("Trip not found.");
+    // The group's address alone is not enough: joining needs the invite code the organizer currently hands out.
+    if (!inviteOpen(g.invite_key, data.key)) throw new Error(INVITE_CLOSED);
     // Groups from before guest lists existed keep joining by a typed name only.
     if (!g.owner_user_id) {
       if (!data.name) throw new Error(NAME_GONE);
@@ -77,10 +79,10 @@ export const joinGroup = createServerFn({ method: "POST" })
   });
 
 export const getGroup = createServerFn({ method: "POST" })
-  .validator((d) => z.object({ groupId: z.string().uuid(), memberId: z.string().uuid().optional(), token: z.string().max(100).optional() }).parse(d))
+  .validator((d) => z.object({ groupId: z.string().uuid(), memberId: z.string().uuid().optional(), token: z.string().max(100).optional(), key: z.string().max(100).optional() }).parse(d))
   .handler(async ({ data }): Promise<GroupLoad | null> => {
     const db = await admin();
-    const { data: g } = await db.from("trip_groups").select("id, trip, payment_settings, auto_vote_activities, owner_user_id, plan_ready, status").eq("id", data.groupId).maybeSingle();
+    const { data: g } = await db.from("trip_groups").select("id, trip, payment_settings, auto_vote_activities, owner_user_id, plan_ready, status, invite_key").eq("id", data.groupId).maybeSingle();
     if (!g) return null;
     const [{ data: ms }, { data: gl }] = await Promise.all([
       db.from("group_members").select("id, name, is_organizer, token_hash, origin").eq("group_id", g.id).order("joined_at"),
@@ -97,7 +99,7 @@ export const getGroup = createServerFn({ method: "POST" })
     }
     // The link alone only shows the invite. The plan, who joined, votes and money need a current member's pass,
     // so someone the organizer removed (or anyone who merely has the link) stops seeing them.
-    if (!meId) return { invite, group: null };
+    if (!meId) return { invite: inviteOpen(g.invite_key, data.key) ? invite : closedInvite(invite), group: null };
     const [{ data: ps }, { data: pays }, { data: acts }, { data: bookings, error: bookingError }] = await Promise.all([
       db.from("poll_items").select("*").eq("group_id", g.id).order("created_at"),
       db.from("payments").select("*").eq("group_id", g.id).order("received_at"),
@@ -150,7 +152,7 @@ export const getGroup = createServerFn({ method: "POST" })
       status: g.status as GroupStatus,
       bookings: (bookings ?? []).map((b) => ({ kind: b.kind as "stay" | "activity", refId: b.ref_id, status: b.status as "not_booked" | "booked", bookedByMemberId: b.booked_by_member_id, bookBy: b.book_by, priceApproved: b.price_approved, updatedAt: b.updated_at, pricePerPerson: b.price_per_person == null ? null : Number(b.price_per_person) })),
       ...(meRow?.is_organizer ? { reviewSource: stored } : {}),
-      planReady: g.plan_ready, hasOwner: !!g.owner_user_id,
+      planReady: g.plan_ready, hasOwner: !!g.owner_user_id, inviteKey: g.invite_key,
       openNames,
       id: g.id, trip, me: members.find((m) => m.id === meId) ?? null, members, polls,
       paymentSettings: (g.payment_settings ?? {}) as PaymentSettings,

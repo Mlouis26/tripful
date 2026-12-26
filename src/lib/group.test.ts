@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inviteView, applyLocks, closesInLabel, pendingVoters, rankPolls, type MemberView, type PollView } from "./group";
+import { closedInvite, groupLink, inviteOpen, inviteView, applyLocks, closesInLabel, pendingVoters, rankPolls, type MemberView, type PollView } from "./group";
 import { calcTotals, defaultExtras, plannedActivityIds, type TripState } from "./trip";
 
 const trip: TripState = {
@@ -63,5 +63,28 @@ describe("invite shown before joining", () => {
     expect(v).toEqual({ id: "g1", destination: "Austin, TX", tripType: "group", planReady: true, organizer: "Sam", joined: 2, openNames: [{ id: "x", name: "Lee" }] });
     expect(JSON.stringify(v)).not.toContain("Jo");
     expect(JSON.stringify(v)).not.toContain("a1");
+  });
+});
+
+describe("invite code", () => {
+  it("lets someone join only with the current code once a trip has one", () => {
+    expect(inviteOpen("new", "new")).toBe(true);
+    expect(inviteOpen("new", "old")).toBe(false);
+    expect(inviteOpen("new", undefined)).toBe(false);
+  });
+  it("keeps links working for trips made before invite codes", () => {
+    expect(inviteOpen(null, undefined)).toBe(true);
+  });
+  it("shows nothing to pick or count on an out-of-date link", () => {
+    const trip = { input: { destination: "Austin, TX", tripType: "group", people: 6 } } as unknown as TripState;
+    const v = closedInvite(inviteView("g1", trip, true, [{ name: "Sam", isOrganizer: true }, { name: "Jo", isOrganizer: false }], [{ id: "x", name: "Lee" }]));
+    expect(v.closed).toBe(true);
+    expect(v.openNames).toEqual([]);
+    expect(v.joined).toBe(0);
+    expect(JSON.stringify(v)).not.toContain("Lee");
+  });
+  it("puts the code in the invite link", () => {
+    expect(groupLink("https://tripful.lovable.app", "abc", "k1")).toBe("https://tripful.lovable.app/group/abc?k=k1");
+    expect(groupLink("https://tripful.lovable.app", "abc", null)).toBe("https://tripful.lovable.app/group/abc");
   });
 });

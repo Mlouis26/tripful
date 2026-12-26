@@ -141,6 +141,13 @@
       "when": 1798300869135,
       "tag": "0019_payment_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798323186097,
+      "tag": "0020_group_invite_key",
+      "breakpoints": true
     }
   ]
 }

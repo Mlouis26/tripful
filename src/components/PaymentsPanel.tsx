@@ -263,7 +263,7 @@ function MyBalance({ row, milestones, s, destination, copy }: { row?: Row | unde
           {s.zelle && <Button variant="outline" size="sm" className="rounded-full" onClick={() => copy(s.zelle!, `Zelle info copied — send ${money(pay)} in your bank app`)}><Copy className="size-3.5" />Zelle: {s.zelle}</Button>}
         </div>
       )}
-      <p className="mt-3 text-xs text-muted-foreground">The organizer marks payments as received. Only you and the organizer can see your balance.</p>
+      <p className="mt-3 text-xs text-muted-foreground">The organizer sets these amounts and marks payments as received, so check anything that looks off with them before you pay. Only you and the organizer can see your balance.</p>
     </section>
   );
 }

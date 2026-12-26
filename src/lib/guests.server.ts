@@ -22,8 +22,13 @@ async function record(userId: string, kind: Kind) {
   await supabaseAdmin.from("guest_list_requests").insert({ user_id: userId, kind });
 }
 
+/** 96 random bits: the secret part of an invite link. */
+function newInviteKey() {
+  return newToken().slice(0, 24);
+}
+
 export async function ownedGroup(userId: string, groupId: string) {
-  const { data: g } = await supabaseAdmin.from("trip_groups").select("id, owner_user_id, plan_ready").eq("id", groupId).maybeSingle();
+  const { data: g } = await supabaseAdmin.from("trip_groups").select("id, owner_user_id, plan_ready, invite_key").eq("id", groupId).maybeSingle();
   if (!g || g.owner_user_id !== userId) throw new Error(NOT_YOURS);
   return g;
 }
@@ -40,12 +45,12 @@ type Ensure = {
 /** The one way a group comes to exist for a saved trip: returns the trip's group, creating it only when there is none. */
 export async function ensureGroup(userId: string, d: Ensure) {
   const db = supabaseAdmin;
-  const find = () => db.from("trip_groups").select("id, owner_user_id, plan_ready").eq("source_trip_id", d.tripId).maybeSingle();
+  const find = () => db.from("trip_groups").select("id, owner_user_id, plan_ready, invite_key").eq("source_trip_id", d.tripId).maybeSingle();
   let { data: g } = await find();
   let created = false;
   if (!g) {
     if (!(await allowed(userId, "group"))) throw new Error(GROUP_LIMIT_ERROR);
-    const ins = await db.from("trip_groups").insert({ trip: d.trip as never, owner_user_id: userId, source_trip_id: d.tripId, plan_ready: d.planReady }).select("id, owner_user_id, plan_ready").single();
+    const ins = await db.from("trip_groups").insert({ trip: d.trip as never, owner_user_id: userId, source_trip_id: d.tripId, plan_ready: d.planReady, invite_key: newInviteKey() }).select("id, owner_user_id, plan_ready, invite_key").single();
     if (ins.error) {
       // Someone else (a second tab, a double tap) created it first: the database allows one group per trip.
       g = (await find()).data;
@@ -66,16 +71,16 @@ export async function ensureGroup(userId: string, d: Ensure) {
   const planReady = created || write ? d.planReady : g.plan_ready;
   const { data: org } = await db.from("group_members").select("id, token_hash").eq("group_id", g.id).eq("is_organizer", true).order("joined_at").limit(1).maybeSingle();
   if (org) {
-    if (d.creds && d.creds.memberId === org.id && org.token_hash === (await hashToken(d.creds.token))) return { groupId: g.id, memberId: org.id, token: d.creds.token, planReady };
+    if (d.creds && d.creds.memberId === org.id && org.token_hash === (await hashToken(d.creds.token))) return { groupId: g.id, memberId: org.id, token: d.creds.token, planReady, inviteKey: g.invite_key };
     // The owner on a new browser: issue a fresh organizer pass.
     const token = newToken();
     await db.from("group_members").update({ token_hash: await hashToken(token) }).eq("id", org.id);
-    return { groupId: g.id, memberId: org.id, token, planReady };
+    return { groupId: g.id, memberId: org.id, token, planReady, inviteKey: g.invite_key };
   }
   const token = newToken();
   const { data: m, error } = await db.from("group_members").insert({ group_id: g.id, name: cleanName(d.organizerName), token_hash: await hashToken(token), is_organizer: true }).select("id").single();
   if (error) throw new Error("Couldn't create the group. Try again.");
-  return { groupId: g.id, memberId: m.id, token, planReady };
+  return { groupId: g.id, memberId: m.id, token, planReady, inviteKey: g.invite_key };
 }
 
 /** A group made before guest lists existed is tied to the account of the organizer who opens its guest list. */
@@ -150,15 +155,24 @@ export async function removeGuest(userId: string, groupId: string, guestId: stri
   await ownedGroup(userId, groupId);
   const db = supabaseAdmin;
   const { data: g } = await db.from("group_guests").select("id, member_id").eq("id", guestId).eq("group_id", groupId).maybeSingle();
-  if (!g) return;
+  if (!g) return { inviteKey: null };
   if (g.member_id) {
     const { count } = await db.from("payments").select("id", { count: "exact", head: true }).eq("member_id", g.member_id);
     if ((count ?? 0) > 0) throw new Error("This guest has payments recorded. Remove those in Payments first.");
+  }
+  // Someone who joined still holds the old link, so a new invite code replaces it before they are removed:
+  // if that fails nothing has changed and the organizer can try again.
+  let inviteKey: string | null = null;
+  if (g.member_id) {
+    inviteKey = newInviteKey();
+    const { error: keyError } = await db.from("trip_groups").update({ invite_key: inviteKey }).eq("id", groupId);
+    if (keyError) throw new Error("Couldn't remove that guest.");
   }
   // The row goes first, so the number is gone even if the next step fails.
   const { error } = await db.from("group_guests").delete().eq("id", guestId).eq("group_id", groupId);
   if (error) throw new Error("Couldn't remove that guest.");
   if (g.member_id) await db.from("group_members").delete().eq("id", g.member_id).eq("group_id", groupId).eq("is_organizer", false);
+  return { inviteKey };
 }
 
 export async function renameOrganizer(userId: string, groupId: string, name: string) {

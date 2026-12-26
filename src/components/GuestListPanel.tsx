@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { useTripAuth } from "@/components/TripAuth";
 import { loadCreds, saveCreds, type GroupCreds } from "@/lib/group-store";
 import { getProfile } from "@/lib/profile.functions";
+import { groupLink } from "@/lib/group";
 import { addGuestToList, claimLegacyGroup, ensureTripGroup, findTripGroup, listGuests, removeGuestFromList, renameGroupOrganizer, updateGuestOnList } from "@/lib/guests.functions";
 import { checkGuest, cleanName, formatUsPhone, groupSmsLink, GUEST_NAME_MAX, headcount, inviteText, MAX_GUESTS, PHONE_NOTE, smsLink, type Guest, type GuestErrors } from "@/lib/guests";
 
@@ -52,6 +53,10 @@ export function GuestListPanel({ source, destination, onChange, onSkip }: {
   const [canShare, setCanShare] = useState(false);
   const [ios, setIos] = useState(false);
   const pending = useRef<Promise<string> | null>(null);
+  // The secret part of the invite link. It changes when a guest who had joined is removed.
+  const [inviteKey, setInviteKey] = useState<string | null>(null);
+  const keyRef = useRef<string | null>(null);
+  const applyKey = (k: string | null) => { keyRef.current = k; setInviteKey(k); };
   const auth = useTripAuth();
   const accountName = useRef<unknown>(null);
   accountName.current = auth.user?.user_metadata["full_name"] ?? auth.user?.user_metadata["name"];
@@ -67,7 +72,7 @@ export function GuestListPanel({ source, destination, onChange, onSkip }: {
     const load = async (id: string) => {
       const r = await list({ data: { groupId: id } });
       if (off) return;
-      setGroupId(id); setOrganizer(r.organizerName); setSavedOrganizer(r.organizerName); setGuests(r.guests);
+      setGroupId(id); setOrganizer(r.organizerName); setSavedOrganizer(r.organizerName); setGuests(r.guests); applyKey(r.inviteKey);
     };
     void (async () => {
       try {
@@ -125,7 +130,8 @@ export function GuestListPanel({ source, destination, onChange, onSkip }: {
       const tripId = await s.saveTrip().catch(() => null);
       if (!tripId) throw new Error("Couldn't save your trip. Check your connection and try again.");
       const c = await ensureFn({ data: { tripId, organizerName: mine, trip: s.trip(), planReady: s.planReady, attach: false } });
-      saveCreds(c);
+      saveCreds({ groupId: c.groupId, memberId: c.memberId, token: c.token });
+      applyKey(c.inviteKey);
       setGroupId(c.groupId); setSavedOrganizer(mine);
       return c.groupId;
     })().finally(() => { pending.current = null; });
@@ -188,17 +194,21 @@ export function GuestListPanel({ source, destination, onChange, onSkip }: {
 
   async function removeGuest(g: Guest) {
     if (!groupId) return;
-    if (g.joined && !window.confirm(`Remove ${g.name}? They already joined, so their votes and suggestions are removed too.`)) return;
+    if (g.joined && !window.confirm(`Remove ${g.name}? They already joined, so their votes and suggestions are removed too. Your invite link will change, so they can't rejoin with the old one.`)) return;
     try {
-      await remove({ data: { groupId, guestId: g.id } });
+      const r = await remove({ data: { groupId, guestId: g.id } });
       setGuests((gs) => gs.filter((x) => x.id !== g.id));
+      if (r.inviteKey) {
+        applyKey(r.inviteKey);
+        toast.message(`${g.name} was removed and your invite link changed.`, { description: "The old link no longer lets anyone join. Share the new one with guests who haven't joined yet." });
+      }
     } catch (e) {
       toast.error(message(e, "Couldn't remove that guest."));
     }
   }
 
-  const linkFor = (id: string) => `${window.location.origin}/group/${id}`;
-  const url = groupId && typeof window !== "undefined" ? linkFor(groupId) : null;
+  const linkFor = (id: string) => groupLink(window.location.origin, id, keyRef.current);
+  const url = groupId && typeof window !== "undefined" ? groupLink(window.location.origin, groupId, inviteKey) : null;
   const body = url ? inviteText(destination, url) : "";
   const numbers = guests.flatMap((g) => (g.phone ? [g.phone] : []));
 

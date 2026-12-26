@@ -34,12 +34,13 @@ export const claimLegacyGroup = createServerFn({ method: "POST" }).middleware([r
 
 export const listGuests = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d) => z.object({ groupId: id }).parse(d))
-  .handler(async ({ data, context }): Promise<{ organizerName: string; guests: Guest[] }> => {
-    await ownedGroup(context.userId, data.groupId);
+  .handler(async ({ data, context }): Promise<{ organizerName: string; guests: Guest[]; inviteKey: string | null }> => {
+    const owned = await ownedGroup(context.userId, data.groupId);
     // Read as the signed-in person: row-level security returns numbers only to the list's owner.
     const { data: rows, error } = await context.supabase.from("group_guests").select("id, name, phone, covered, member_id").eq("group_id", data.groupId).order("created_at");
     if (error) throw new Error("Couldn't load your guest list.");
     return {
+      inviteKey: owned.invite_key,
       organizerName: await organizerName(data.groupId),
       guests: (rows ?? []).map((g) => ({ id: g.id, name: g.name, phone: g.phone, covered: g.covered, joined: !!g.member_id, memberId: g.member_id })),
     };
@@ -59,8 +60,8 @@ export const updateGuestOnList = createServerFn({ method: "POST" }).middleware([
 export const removeGuestFromList = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d) => z.object({ groupId: id, guestId: id }).parse(d))
   .handler(async ({ data, context }) => {
-    await removeGuest(context.userId, data.groupId, data.guestId);
-    return { ok: true };
+    // A new invite code comes back when the guest had joined, so the organizer's link updates at once.
+    return removeGuest(context.userId, data.groupId, data.guestId);
   });
 
 export const renameGroupOrganizer = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
